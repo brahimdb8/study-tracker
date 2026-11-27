@@ -1,5 +1,6 @@
 // المرحلة 7: حراس شبكة الأمان (ESLint/الأنواع/e2e/CI). لا يختبر منطق التطبيق، بل أن الأدوات تعمل وتحرس فعلاً.
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { ESLint } from 'eslint';
 import { describe, expect, it } from 'vitest';
 
@@ -8,7 +9,7 @@ const pkg = JSON.parse(read('package.json'));
 
 /** يفحص نصاً كأنه ملف في المسار المعطى بإعداد المشروع الفعلي */
 async function lint(code, filePath) {
-  const eslint = new ESLint({ cwd: new URL('..', import.meta.url).pathname });
+  const eslint = new ESLint({ cwd: fileURLToPath(new URL('..', import.meta.url)) });
   const [res] = await eslint.lintText(code, { filePath });
   return res.messages.map((m) => `${m.ruleId}: ${m.message}`);
 }

@@ -1,4 +1,5 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { MOTION_KEY, motionAllowed, normalizeMotionPref, readMotionPref, writeMotionPref } from '../src/ui/celebrate.js';
 import { PAGES, pageIdFromPath } from '../src/ui/nav-model.js';
@@ -135,11 +136,11 @@ describe('حراس بنيوية للمرحلة 6', () => {
       const full = `${dir}/${f}`;
       return statSync(full).isDirectory() ? walk(full) : full.endsWith('.js') ? [full] : [];
     });
-    const root = new URL('../src', import.meta.url).pathname;
+    const root = fileURLToPath(new URL('../src', import.meta.url));
     for (const f of walk(root)) expect(readFileSync(f, 'utf8').replace(/\/\/.*$/gm, ''), f).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML/);
   });
   it('src/core نقي: بلا document/window/localStorage', () => {
-    const root = new URL('../src/core', import.meta.url).pathname;
+    const root = fileURLToPath(new URL('../src/core', import.meta.url));
     for (const f of readdirSync(root)) {
       const code = readFileSync(`${root}/${f}`, 'utf8').replace(/\/\/.*$/gm, '');
       // store.js وحده يلتقط التخزين الافتراضي عبر globalThis (يُحقن في الاختبارات)
