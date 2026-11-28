@@ -3,6 +3,7 @@
 // فشل IndexedDB لا يكسر شيئاً: يرجع التطبيق إلى localStorage كما كان.
 import { STATE_KEY, configureStorage, getStore } from '../core/store.js';
 import { showActionToast } from '../ui/action-toast.js';
+import { renderReadOnlyGate } from '../ui/read-only-gate.js';
 import { showToast } from '../ui/toast.js';
 import { bootData } from './boot-core.js';
 import { clearLegacyLocalCopy } from './idb-storage.js';
@@ -24,12 +25,23 @@ const result = await bootData({
   },
   onRemote: (key) => {
     if (key !== STATE_KEY || !storeRef) return;
-    storeRef.reload(); // الحالة الجديدة تصير مرجع أي حفظ لاحق في هذا التبويب
+    const status = storeRef.reload(); // الحالة الجديدة تصير مرجع أي حفظ لاحق في هذا التبويب
+    if (status === 'newer') {
+      // كتب إصدار أحدث: نعيد التحميل ليدخل التطبيق وضع القراءة فقط بدل الكتابة فوقه
+      location.reload();
+      return;
+    }
     if (remoteToast) return;
     remoteToast = true;
     showActionToast('تغيّرت بياناتك من تبويب آخر. حدّث الصفحة لرؤية آخر التعديلات.', 'تحديث', () => location.reload());
   },
 });
+
+if (result.readOnly) {
+  // لا مخزن، لا ترحيل، لا حفظ: نستبدل الصفحة كاملة برسالة الحماية.
+  renderReadOnlyGate(result.readOnly);
+  await new Promise(() => {});
+}
 
 if (result.storage) configureStorage(result.storage);
 storeRef = getStore();

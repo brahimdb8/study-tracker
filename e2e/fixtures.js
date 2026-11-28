@@ -33,6 +33,67 @@ export const test = base.extend({
 
 export { expect };
 
+/** يقرأ نص الحالة الخام من IndexedDB بلا تحليل، للمقارنة الحرفية */
+export function storedStateRaw(page) {
+  return page.evaluate(() => new Promise((resolve) => {
+    const open = indexedDB.open('studyTracker', 1);
+    open.onerror = () => resolve(null);
+    open.onsuccess = () => {
+      const db = open.result;
+      if (!db.objectStoreNames.contains('kv')) { db.close(); resolve(null); return; }
+      const req = db.transaction('kv').objectStore('kv').get('studyTracker:v2');
+      req.onsuccess = () => { const raw = req.result; db.close(); resolve(typeof raw === 'string' ? raw : null); };
+      req.onerror = () => { db.close(); resolve(null); };
+    };
+  }));
+}
+
+/** يكتب نص حالة خاماً في IndexedDB (لبذر سجل بمخطط أحدث) */
+export function writeStoredStateRaw(page, raw) {
+  return page.evaluate((value) => new Promise((resolve, reject) => {
+    const open = indexedDB.open('studyTracker', 1);
+    open.onupgradeneeded = () => {
+      if (!open.result.objectStoreNames.contains('kv')) open.result.createObjectStore('kv');
+    };
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction('kv', 'readwrite');
+      tx.objectStore('kv').put(value, 'studyTracker:v2');
+      tx.oncomplete = () => { db.close(); resolve(true); };
+      tx.onerror = () => { const err = tx.error; db.close(); reject(err); };
+    };
+  }), raw);
+}
+
+/** لقطة كل مفاتيح IndexedDB وقيمها (لكشف أي كتابة غير متوقعة) */
+export function dataSnapshot(page) {
+  return page.evaluate(() => new Promise((resolve) => {
+    const open = indexedDB.open('studyTracker', 1);
+    open.onerror = () => resolve(null);
+    open.onsuccess = () => {
+      const db = open.result;
+      if (!db.objectStoreNames.contains('kv')) { db.close(); resolve([]); return; }
+      const tx = db.transaction('kv', 'readonly');
+      const store = tx.objectStore('kv');
+      const keysReq = store.getAllKeys();
+      const valsReq = store.getAll();
+      tx.oncomplete = () => {
+        const rows = keysReq.result.map((k, i) => [k, valsReq.result[i]]);
+        db.close();
+        resolve(rows.sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
+      };
+      tx.onerror = () => { db.close(); resolve(null); };
+    };
+  }));
+}
+
+/** ينتظر تفعيل الـ SW ووصوله للتحكم بالصفحة */
+export async function waitForServiceWorker(page) {
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+}
+
 /** يقرأ حالة التطبيق المحفوظة من IndexedDB (المرحلة 8: البيانات لم تعد في localStorage) */
 export function storedState(page) {
   return page.evaluate(() => new Promise((resolve) => {

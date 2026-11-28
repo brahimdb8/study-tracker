@@ -92,8 +92,8 @@ describe('سكربتات المشروع وCI', () => {
     for (const p of ['node_modules', 'dist', 'playwright-report', 'test-results', 'e2e-artifacts']) expect(gi, p).toContain(p);
   });
 
-  it('الإصدار 0.9.0 والمخطط 5 بلا تغيير', async () => {
-    expect(pkg.version).toBe('0.9.0');
+  it('الإصدار 0.9.1 والمخطط 5 بلا تغيير', async () => {
+    expect(pkg.version).toBe('0.9.1');
     const { SCHEMA_VERSION } = await import('../src/core/constants.js');
     expect(SCHEMA_VERSION).toBe(5);
   });

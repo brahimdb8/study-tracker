@@ -13,13 +13,15 @@ import { isValidDateStr, todayStr } from './dates.js';
 import { QUALITIES, migrateLegacy } from './migrate.js';
 import { createInitialPlan, normalizePlan } from './plan.js';
 import { sanitizeTimerSettings } from './pomodoro.js';
+import { isNewerSchemaVersion, newerSchemaVersionOf } from './schema-guard.js';
 import { isValidSession } from './sessions.js';
 import { sanitizeSubjects } from './subjects.js';
 
 /** @typedef {import('./types.js').State} State */
 /** @typedef {import('./types.js').Session} Session */
+/** @typedef {import('./types.js').Plan} Plan */
 /** @typedef {import('./types.js').StorageLike} StorageLike */
-/** @typedef {{ ok: false, error: string }} Failure */
+/** @typedef {{ ok: false, error: string, newerSchema?: number }} Failure */
 /** @typedef {{ ok: true, dropped: number, upgradedFrom: number|null, state: State }} SanitizeOk */
 
 export { SCHEMA_VERSION };
@@ -52,6 +54,106 @@ export function createInitialState(today = todayStr()) {
   };
 }
 
+// حقول هذا الإصدار. ما عداها في الكائن نفسه يُحفظ كما هو (قد يكون من إصدار أحدث)،
+// إلا مفاتيح خطر تلويث النموذج الأولي. الحقول المجهولة ليست تلفاً ولا تدخل عدّاد المحذوف.
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const ROOT_KEYS = new Set(['schemaVersion', 'sessions', 'dayMeta', 'subjects', 'dayOffs', 'exams', 'achievements', 'plan', 'settings', 'exportedAt']);
+const SESSION_KEYS = new Set(['id', 'date', 'period', 'minutes', 'startedAt', 'source', 'subject', 'note', 'createdAt']);
+const SUBJECT_KEYS = new Set(['id', 'name', 'color', 'archived']);
+const DAY_OFF_KEYS = new Set(['id', 'from', 'to', 'type', 'note']);
+const EXAM_KEYS = new Set(['id', 'name', 'date']);
+const PLAN_KEYS = new Set(['versions']);
+const PLAN_VERSION_KEYS = new Set(['effectiveFrom', 'targets', 'weeklyMins']);
+const TARGET_KEYS = new Set(['morningMins', 'eveningMins']);
+const SETTINGS_KEYS = new Set(['trackingStart', 'freezesPerMonth', 'timer']);
+const TIMER_KEYS = new Set(['focusMins', 'shortMins', 'longMins', 'longEvery', 'sound', 'notify']);
+const ACHIEVEMENTS_KEYS = new Set(['unlocked']);
+const DAY_META_KEYS = new Set(['quality']);
+
+/** @param {unknown} v @returns {Record<string, any>|null} */
+function recordOf(v) {
+  return v && typeof v === 'object' && !Array.isArray(v) ? /** @type {Record<string, any>} */ (v) : null;
+}
+
+/**
+ * ينسخ المفاتيح غير المعروفة من مصدر خام إلى كائن أعدنا بناءه.
+ * @param {unknown} source
+ * @param {Set<string>} known
+ * @param {Record<string, any>} target
+ * @returns {Record<string, any>}
+ */
+function copyUnknown(source, known, target) {
+  const src = recordOf(source);
+  if (!src) return target;
+  for (const [key, value] of Object.entries(src)) {
+    if (known.has(key) || UNSAFE_KEYS.has(key)) continue;
+    target[key] = value;
+  }
+  return target;
+}
+
+/**
+ * يعيد بناء عناصر مصفوفة منظَّفة مع إبقاء حقولها المجهولة (مطابقة بالمعرّف).
+ * @param {unknown} rawList
+ * @param {Set<string>} known
+ * @param {{ id: string }[]} list
+ * @returns {Record<string, any>[]}
+ */
+function rebuildListWithUnknown(rawList, known, list) {
+  /** @type {Map<string, Record<string, any>>} */
+  const byId = new Map();
+  if (Array.isArray(rawList)) {
+    for (const item of rawList) {
+      const rec = recordOf(item);
+      if (rec && typeof rec.id === 'string') byId.set(rec.id, rec);
+    }
+  }
+  return list.map((item) => {
+    /** @type {Record<string, any>} */
+    const out = { ...item };
+    copyUnknown(byId.get(item.id), known, out);
+    return out;
+  });
+}
+
+/**
+ * خطة منظَّفة مع إبقاء حقول الخطة ونسخها وأهداف أيامها المجهولة.
+ * @param {unknown} rawPlan
+ * @param {Plan} plan
+ * @returns {Record<string, any>}
+ */
+function rebuildPlanWithUnknown(rawPlan, plan) {
+  const rawObj = recordOf(rawPlan);
+  const rawVersions = rawObj && Array.isArray(rawObj.versions) ? rawObj.versions : [];
+  /** @type {Map<string, Record<string, any>>} */
+  const byDate = new Map();
+  for (const v of rawVersions) {
+    const rec = recordOf(v);
+    if (rec && typeof rec.effectiveFrom === 'string') byDate.set(rec.effectiveFrom, rec);
+  }
+  const versions = plan.versions.map((v) => {
+    const rawV = byDate.get(v.effectiveFrom);
+    /** @type {Record<string, any>} */
+    const out = { ...v };
+    copyUnknown(rawV, PLAN_VERSION_KEYS, out);
+    const rawTargets = rawV ? recordOf(rawV.targets) : null;
+    /** @type {Record<number, Record<string, any>>} */
+    const targets = {};
+    for (let dow = 0; dow <= 6; dow++) {
+      /** @type {Record<string, any>} */
+      const target = { ...v.targets[dow] };
+      copyUnknown(rawTargets ? rawTargets[dow] : null, TARGET_KEYS, target);
+      targets[dow] = target;
+    }
+    out.targets = targets;
+    return out;
+  });
+  /** @type {Record<string, any>} */
+  const result = { versions };
+  copyUnknown(rawObj, PLAN_KEYS, result);
+  return result;
+}
+
 // تنظيف الحالة (وترقيتها من الإصدارات 2 و3 و4): يسقط/يصلح العناصر التالفة ويعيد عددها
 /**
  * @param {Record<string, any>} raw مدخل غير موثوق (JSON مخزَّن أو مستورد)
@@ -60,6 +162,13 @@ export function createInitialState(today = todayStr()) {
  */
 export function sanitizeState(raw, today = todayStr()) {
   const version = raw && typeof raw === 'object' ? raw.schemaVersion : undefined;
+  if (isNewerSchemaVersion(version)) {
+    return {
+      ok: false,
+      error: `بياناتك من إصدار أحدث من التطبيق (المخطط ${version}). حدّث التطبيق ثم أعد المحاولة.`,
+      newerSchema: version,
+    };
+  }
   if (version !== SCHEMA_VERSION && !UPGRADABLE_FROM.includes(version)) {
     return { ok: false, error: 'ملف غير صالح أو بإصدار غير مدعوم.' };
   }
@@ -70,9 +179,11 @@ export function sanitizeState(raw, today = todayStr()) {
   const subjectsRes = sanitizeSubjects(raw.subjects);
   dropped += subjectsRes.dropped;
   const subjectIds = new Set(subjectsRes.list.map((s) => s.id));
+  const subjects = rebuildListWithUnknown(raw.subjects, SUBJECT_KEYS, subjectsRes.list);
 
   const dayOffsRes = sanitizeDayOffs(raw.dayOffs);
   dropped += dayOffsRes.dropped;
+  const dayOffs = rebuildListWithUnknown(raw.dayOffs, DAY_OFF_KEYS, dayOffsRes.list);
 
   /** @type {Set<string>} */
   const seen = new Set();
@@ -95,17 +206,22 @@ export function sanitizeState(raw, today = todayStr()) {
       createdAt: Number.isFinite(s.createdAt) ? s.createdAt : 0,
     });
   }
+  const sessionsWithUnknown = rebuildListWithUnknown(raw.sessions, SESSION_KEYS, sessions);
 
-  /** @type {Record<string, {quality: string}>} */
+  /** @type {Record<string, any>} */
   const dayMeta = {};
   const metaSrc = raw.dayMeta && typeof raw.dayMeta === 'object' ? raw.dayMeta : {};
   for (const [date, meta] of Object.entries(metaSrc)) {
-    if (isValidDateStr(date) && meta && QUALITIES.includes(meta.quality)) dayMeta[date] = { quality: meta.quality };
-    else dropped++;
+    if (isValidDateStr(date) && recordOf(meta) && QUALITIES.includes(meta.quality)) {
+      /** @type {Record<string, any>} */
+      const out = { quality: meta.quality };
+      copyUnknown(meta, DAY_META_KEYS, out);
+      dayMeta[date] = out;
+    } else dropped++;
   }
 
   const dates = [...sessions.map((s) => s.date), ...Object.keys(dayMeta)].sort();
-  const rawSettings = raw.settings && typeof raw.settings === 'object' ? raw.settings : {};
+  const rawSettings = recordOf(raw.settings) || {};
   let trackingStart = isValidDateStr(rawSettings.trackingStart) ? rawSettings.trackingStart : (dates[0] || today);
   if (dates.length && dates[0] < trackingStart) trackingStart = dates[0];
 
@@ -117,24 +233,42 @@ export function sanitizeState(raw, today = todayStr()) {
 
   const examsRes = sanitizeExams(raw.exams);
   dropped += examsRes.dropped;
+  const exams = rebuildListWithUnknown(raw.exams, EXAM_KEYS, examsRes.list);
   const achRes = sanitizeAchievements(raw.achievements);
   dropped += achRes.dropped;
+
+  /** @type {Record<string, any>} */
+  const timer = { ...timerRes.value };
+  copyUnknown(rawSettings.timer, TIMER_KEYS, timer);
+  /** @type {Record<string, any>} */
+  const settings = { trackingStart, freezesPerMonth, timer };
+  copyUnknown(rawSettings, SETTINGS_KEYS, settings);
+
+  /** @type {Record<string, any>} */
+  const achievements = { unlocked: achRes.value.unlocked };
+  copyUnknown(raw.achievements, ACHIEVEMENTS_KEYS, achievements);
+
+  const plan = rebuildPlanWithUnknown(raw.plan, normalizePlan(raw.plan));
+
+  /** @type {Record<string, any>} */
+  const state = {
+    schemaVersion: SCHEMA_VERSION,
+    sessions: sessionsWithUnknown,
+    dayMeta,
+    subjects,
+    dayOffs,
+    exams,
+    achievements,
+    plan,
+    settings,
+  };
+  copyUnknown(raw, ROOT_KEYS, state);
 
   return {
     ok: true,
     dropped,
     upgradedFrom: version === SCHEMA_VERSION ? null : version,
-    state: {
-      schemaVersion: SCHEMA_VERSION,
-      sessions,
-      dayMeta,
-      subjects: subjectsRes.list,
-      dayOffs: dayOffsRes.list,
-      exams: examsRes.list,
-      achievements: achRes.value,
-      plan: normalizePlan(raw.plan),
-      settings: { trackingStart, freezesPerMonth, timer: timerRes.value },
-    },
+    state: /** @type {State} */ (state),
   };
 }
 
@@ -157,7 +291,20 @@ function resolveStorage() {
       const probe = '__probe__';
       ls.setItem(probe, '1');
       ls.removeItem(probe);
-      return ls;
+      return {
+        getItem: (k) => ls.getItem(k),
+        setItem: (k, v) => ls.setItem(k, v),
+        removeItem: (k) => ls.removeItem(k),
+        keys: () => {
+          /** @type {string[]} */
+          const out = [];
+          for (let i = 0; i < ls.length; i++) {
+            const k = ls.key(i);
+            if (typeof k === 'string') out.push(k);
+          }
+          return out;
+        },
+      };
     }
   } catch { /* محجوب */ }
   // بديل في الذاكرة إذا كان التخزين محجوباً (وضع خاص مثلاً)
@@ -167,6 +314,7 @@ function resolveStorage() {
     getItem: (k) => (mem.has(k) ? /** @type {string} */ (mem.get(k)) : null),
     setItem: (k, v) => { mem.set(k, String(v)); },
     removeItem: (k) => { mem.delete(k); },
+    keys: () => [...mem.keys()],
   };
 }
 
@@ -227,6 +375,47 @@ export function createStore(storage, { now = () => new Date() } = {}) {
     try { return storage.getItem(key); } catch { return null; }
   }
 
+  // آخر 3 نسخ من البيانات التالفة فقط؛ الأقدم يُحذف عند الإقلاع وعند إنشاء نسخة جديدة.
+  const CORRUPT_PREFIX = `${STATE_KEY}__corrupt_`;
+  const CORRUPT_KEEP = 3;
+  // بعد رؤية حالة أحدث من تبويب آخر: لا كتابة إطلاقاً حتى يُحدَّث التطبيق.
+  let lockedNewer = false;
+  let newerLockNotice = false;
+
+  /** @returns {string[]} */
+  function storageKeys() {
+    const fn = /** @type {any} */ (storage).keys;
+    if (typeof fn !== 'function') return [];
+    try {
+      const keys = fn.call(storage);
+      return Array.isArray(keys) ? keys.filter((k) => typeof k === 'string') : [];
+    } catch { return []; }
+  }
+
+  /** يحذف نسخ التالف الأقدم ويُبقي أحدث CORRUPT_KEEP. */
+  function pruneCorruptCopies() {
+    const keys = storageKeys().filter((k) => k.startsWith(CORRUPT_PREFIX));
+    if (keys.length <= CORRUPT_KEEP) return;
+    /** @param {string} key */
+    const rank = (key) => {
+      const ms = Number.parseInt(key.slice(CORRUPT_PREFIX.length), 10);
+      return Number.isFinite(ms) ? ms : 0;
+    };
+    keys.sort((a, b) => rank(b) - rank(a) || (a < b ? 1 : -1));
+    for (const key of keys.slice(CORRUPT_KEEP)) {
+      try { storage.removeItem(key); } catch { /* حذف أفضل جهد */ }
+    }
+  }
+
+  /** @param {string} raw */
+  function writeCorruptCopy(raw) {
+    const base = `${CORRUPT_PREFIX}${now().getTime()}`;
+    let key = base;
+    for (let i = 2; readRaw(key) !== null; i++) key = `${base}-${i}`;
+    safeWrite(key, raw);
+    pruneCorruptCopies();
+  }
+
   function persist() {
     const ok = safeWrite(STATE_KEY, JSON.stringify(state));
     if (!ok) notices.push('تعذّر الحفظ في المتصفح (قد تكون المساحة ممتلئة أو التخزين محجوباً).');
@@ -278,6 +467,20 @@ export function createStore(storage, { now = () => new Date() } = {}) {
       let parseFailed = false;
       try { parsed = JSON.parse(raw); } catch { parseFailed = true; }
 
+      // حماية قصوى إن نادى أحدٌ المخزن مباشرة بحالة أحدث: نرفض قبل أي كتابة أو نسخة تالف.
+      if (!parseFailed) {
+        const newer = newerSchemaVersionOf(parsed);
+        if (newer !== null) {
+          lockedNewer = true;
+          const err = new Error(`بياناتك من إصدار أحدث (المخطط ${newer}). حدّث التطبيق ثم أعد المحاولة.`);
+          /** @type {any} */ (err).code = 'NEWER_SCHEMA';
+          /** @type {any} */ (err).schemaVersion = newer;
+          throw err;
+        }
+      }
+
+      pruneCorruptCopies();
+
       /** @type {Failure | SanitizeOk} */
       const result = parseFailed ? /** @type {Failure} */ ({ ok: false }) : sanitizeState(parsed, today());
       if (result.ok) {
@@ -294,7 +497,7 @@ export function createStore(storage, { now = () => new Date() } = {}) {
               : 'تم تحديث بياناتك إلى الإصدار 5 (الأوسمة والامتحانات)، وحُفظت نسخة من الأصل.');
         }
         if (result.dropped > 0) {
-          safeWrite(`${STATE_KEY}__corrupt_${Date.now()}`, raw);
+          writeCorruptCopy(raw);
           notices.push(`تم تجاهل أو إصلاح ${result.dropped} عنصراً غير صالح، وحُفظت نسخة من الأصل.`);
         }
         // الأوسمة: بعد الترقية يُفتح المستحق من السجل بصمت مع إشعار مجمّع، وفيما عدا ذلك تُعلَن الجديدة
@@ -302,10 +505,11 @@ export function createStore(storage, { now = () => new Date() } = {}) {
         persist();
         return;
       }
-      safeWrite(`${STATE_KEY}__corrupt_${Date.now()}`, raw);
+      writeCorruptCopy(raw);
       notices.push('وُجدت بيانات تالفة؛ حُفظت منها نسخة وبدأ سجل جديد.');
     }
 
+    pruneCorruptCopies();
     const legacy = loadLegacy();
     if (legacy.found) {
       if (readRaw(LEGACY_BACKUP_KEY) === null) safeWrite(LEGACY_BACKUP_KEY, JSON.stringify(legacy.raws));
@@ -328,20 +532,37 @@ export function createStore(storage, { now = () => new Date() } = {}) {
     getState: () => state,
     /** @param {State} next */
     commit(next) {
+      if (lockedNewer) return false; // لا كتابة فوق بيانات إصدار أحدث
       state = next;
       refreshAchievements();
       const ok = persist();
       emit();
       return ok;
     },
-    // إعادة القراءة (مثلاً عند تغيّر البيانات من تبويب آخر)
+    /**
+     * إعادة القراءة (مثلاً عند تغيّر البيانات من تبويب آخر).
+     * 'newer' = كتب إصدار أحدث؛ يُقفل المخزن حتى يحدّث المستخدم التطبيق.
+     * @returns {'ok'|'newer'|'none'|'invalid'}
+     */
     reload() {
       const raw = readRaw(STATE_KEY);
-      if (raw === null) return;
+      if (raw === null) return 'none';
+      let parsed;
+      try { parsed = JSON.parse(raw); } catch { return 'invalid'; }
+      const newer = newerSchemaVersionOf(parsed);
+      if (newer !== null) {
+        lockedNewer = true;
+        if (!newerLockNotice) {
+          newerLockNotice = true;
+          notices.push(`بياناتك تغيّرت من إصدار أحدث (المخطط ${newer}). حدّث التطبيق ثم أعد فتح الصفحة.`);
+        }
+        return 'newer';
+      }
       try {
-        const res = sanitizeState(JSON.parse(raw), today());
-        if (res.ok) { state = res.state; emit(); }
-      } catch { /* تجاهل */ }
+        const res = sanitizeState(parsed, today());
+        if (res.ok) { state = res.state; emit(); return 'ok'; }
+        return 'invalid';
+      } catch { return 'invalid'; }
     },
     /** @param {(state: State) => void} fn */
     subscribe(fn) {
@@ -374,6 +595,7 @@ export function createStore(storage, { now = () => new Date() } = {}) {
     // تبادل الحالة الحالية مع نسخة ما قبل الاستيراد (تراجع الاستيراد، وتراجع التراجع بالاستدعاء نفسه).
     // الحالة الحالية تُحفظ نسخةً جديدة قبل الاستبدال فلا يضيع شيء في أي اتجاه.
     swapPreImportBackup() {
+      if (lockedNewer) return { ok: false, error: 'بياناتك من إصدار أحدث؛ حدّث التطبيق أولاً.' };
       const raw = readRaw(PRE_IMPORT_BACKUP_KEY);
       if (raw === null) return { ok: false, error: 'لا توجد نسخة سابقة للاستعادة.' };
       let next;
@@ -395,6 +617,7 @@ export function createStore(storage, { now = () => new Date() } = {}) {
     // يقبل نسخة بمخطط 2 أو 3 أو 4 أو 5 أو تصدير النسخة القديمة (فيه studyLogs)
     /** @param {string} text */
     importJSON(text) {
+      if (lockedNewer) return { ok: false, error: 'بياناتك من إصدار أحدث؛ حدّث التطبيق أولاً.' };
       let data;
       try { data = JSON.parse(text); } catch { return { ok: false, error: 'الملف ليس JSON صالحاً.' }; }
       if (!data || typeof data !== 'object') return { ok: false, error: 'محتوى الملف غير صالح.' };

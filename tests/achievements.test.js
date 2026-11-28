@@ -346,10 +346,10 @@ describe('applyAchievements: فتح مكرر وسحب تلقائي وإعادة 
 });
 
 describe('sanitizeAchievements', () => {
-  it('يسقط المعرّفات المجهولة والتواريخ الفاسدة ويعدّها', () => {
+  it('يحفظ المعرّف المجهول (قد يكون من إصدار أحدث) ويسقط التواريخ الفاسدة فقط', () => {
     const { value, dropped } = sanitizeAchievements({ unlocked: { 'streak-3': '2026-11-04', bogus: '2026-11-04', 'hours-10': '2026-13-45', 'hours-50': 5 } });
-    expect(value.unlocked).toEqual({ 'streak-3': '2026-11-04' });
-    expect(dropped).toBe(3);
+    expect(value.unlocked).toEqual({ 'streak-3': '2026-11-04', bogus: '2026-11-04' });
+    expect(dropped).toBe(2);
   });
   it('غياب الحقل ليس تالفاً', () => {
     expect(sanitizeAchievements(undefined)).toEqual({ value: { unlocked: {} }, dropped: 0 });

@@ -1,5 +1,7 @@
 // @ts-check
-// إقلاع التخزين: يفتح IndexedDB، يرحّل من localStorage إن لزم، ويبني التخزين الهجين. كل اعتماداته تُحقن (للاختبار).
+// إقلاع التخزين: يفتح IndexedDB، يحمي سجلاً من إصدار أحدث قبل أي كتابة، ثم يرحّل من localStorage إن لزم.
+// كل اعتماداته تُحقن (للاختبار).
+import { newerSchemaVersion } from '../core/schema-guard.js';
 import { MIGRATED_FLAG, createHybridStorage, migrateFromLocal, openDb, readAll } from './idb-storage.js';
 
 /**
@@ -20,6 +22,7 @@ import { MIGRATED_FLAG, createHybridStorage, migrateFromLocal, openDb, readAll }
  * @property {string[]} notices رسائل تُعرض للمستخدم عبر المخزن
  * @property {{ status: string, keys: number }} migration
  * @property {Map<string, string>|null} existing محتوى IndexedDB بعد الترحيل
+ * @property {{ version: number, raw: string }|null} readOnly سجل من إصدار أحدث: وضع قراءة فقط بلا أي كتابة
  */
 
 export const CHANNEL_NAME = 'studyTracker:data';
@@ -32,10 +35,15 @@ export async function bootData(env) {
   /** @type {string[]} */
   const notices = [];
   const migratedBefore = (() => { try { return env.localStorage.getItem(MIGRATED_FLAG) === '1'; } catch { return false; } })();
+  const localRaw = (() => { try { return env.localStorage.getItem(env.stateKey); } catch { return null; } })();
+  const localNewer = newerSchemaVersion(localRaw);
 
-  if (!env.indexedDB) return fallback('no-idb');
+  if (!env.indexedDB) {
+    if (localNewer !== null) return readOnlyResult({ version: localNewer, raw: localRaw }, 'local');
+    return fallback('no-idb');
+  }
 
-  /** @type {IDBDatabase} */
+  /** @type {IDBDatabase|undefined} */
   let db;
   /** @type {Map<string, string>} */
   let existing;
@@ -43,7 +51,22 @@ export async function bootData(env) {
     db = await openDb(env.indexedDB, { timeoutMs: env.openTimeoutMs });
     existing = await readAll(db);
   } catch {
+    if (db) { try { db.close(); } catch { /* تجاهل */ } }
+    if (localNewer !== null) return readOnlyResult({ version: localNewer, raw: localRaw }, 'local');
     return fallback('open-failed');
+  }
+
+  const idbRaw = existing.get(env.stateKey);
+  if (typeof idbRaw === 'string') {
+    const idbNewer = newerSchemaVersion(idbRaw);
+    if (idbNewer !== null) {
+      try { db.close(); } catch { /* تجاهل */ }
+      return readOnlyResult({ version: idbNewer, raw: idbRaw }, 'idb');
+    }
+  } else if (localNewer !== null) {
+    // قاعدة IndexedDB فارغة والنسخة المحلية أحدث: لا ترحيل ولا كتابة، فقط حماية السجل.
+    try { db.close(); } catch { /* تجاهل */ }
+    return readOnlyResult({ version: localNewer, raw: localRaw }, 'local');
   }
 
   let migration = { status: 'none', keys: 0 };
@@ -69,13 +92,29 @@ export async function bootData(env) {
   const storage = createHybridStorage({
     local: env.localStorage, initial: existing, db, channel, onWriteError: env.onWriteError, onRemote: env.onRemote,
   });
-  return { storage, backend: 'idb', notices, migration, existing };
+  return { storage, backend: 'idb', notices, migration, existing, readOnly: null };
 
   /** @param {string} reason */
   function fallback(reason) {
     if (migratedBefore) {
       notices.push('تعذّر فتح التخزين الجديد (IndexedDB) فتعمل الآن على النسخة المحلية القديمة، وقد لا تظهر أحدث بياناتك.');
     }
-    return /** @type {BootResult} */ ({ storage: null, backend: 'local', notices, migration: { status: reason, keys: 0 }, existing: null });
+    return /** @type {BootResult} */ ({ storage: null, backend: 'local', notices, migration: { status: reason, keys: 0 }, existing: null, readOnly: null });
+  }
+
+  /**
+   * @param {{ version: number, raw: string }} found
+   * @param {'idb'|'local'} source
+   * @returns {BootResult}
+   */
+  function readOnlyResult(found, source) {
+    return /** @type {BootResult} */ ({
+      storage: null,
+      backend: source,
+      notices,
+      migration: { status: 'newer-schema', keys: 0 },
+      existing: null,
+      readOnly: { version: found.version, raw: found.raw },
+    });
   }
 }

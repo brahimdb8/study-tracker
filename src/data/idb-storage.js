@@ -72,18 +72,47 @@ function txDone(tx) {
  * @returns {Promise<IDBDatabase>}
  */
 export function openDb(factory, { timeoutMs = 4000 } = {}) {
+  // finished = انتهت المهلة/الفتح/الفشل. أي نجاح متأخر بعده يُغلق فوراً بدل ترك اتصال معلّق
+  // يمنع ترقية القاعدة من نسخة أحدث من التطبيق.
+  let finished = false;
+  /** @type {ReturnType<typeof setTimeout>|undefined} */
+  let timer;
   const opening = new Promise((resolve, reject) => {
     const req = factory.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
       if (!req.result.objectStoreNames.contains(STORE_NAME)) req.result.createObjectStore(STORE_NAME);
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error || new Error('IndexedDB open failed'));
-    req.onblocked = () => reject(new Error('IndexedDB open blocked'));
+    req.onsuccess = () => {
+      const db = req.result;
+      if (finished) {
+        try { db.close(); } catch { /* تجاهل */ }
+        return;
+      }
+      finished = true;
+      // نسخة أحدث تريد ترقية القاعدة: نُغلق اتصالنا كي لا نعطّلها ونعيد فتح الصفحة عند الطلب.
+      db.onversionchange = () => {
+        try { db.close(); } catch { /* تجاهل */ }
+      };
+      resolve(db);
+    };
+    req.onerror = () => {
+      if (finished) return;
+      finished = true;
+      reject(req.error || new Error('IndexedDB open failed'));
+    };
+    req.onblocked = () => {
+      if (finished) return;
+      finished = true;
+      reject(new Error('IndexedDB open blocked'));
+    };
   });
-  /** @type {ReturnType<typeof setTimeout>|undefined} */
-  let timer;
-  const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('IndexedDB open timeout')), timeoutMs); });
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      if (finished) return;
+      finished = true;
+      reject(new Error('IndexedDB open timeout'));
+    }, timeoutMs);
+  });
   return /** @type {Promise<IDBDatabase>} */ (Promise.race([opening, timeout]).finally(() => clearTimeout(timer)));
 }
 
@@ -178,7 +207,7 @@ export function clearLegacyLocalCopy({ local, existing, stateKey }) {
 
 /**
  * @param {HybridOptions} o
- * @returns {StorageLike & { flush: () => Promise<void>, backend: 'idb', pendingCount: () => number }}
+ * @returns {StorageLike & { flush: () => Promise<void>, backend: 'idb', pendingCount: () => number, keys: () => string[] }}
  */
 export function createHybridStorage({ local, initial, db, channel = null, onWriteError = () => {}, onRemote = () => {}, schedule = (fn) => { setTimeout(fn, 0); } }) {
   const cache = new Map(initial);
@@ -227,6 +256,7 @@ export function createHybridStorage({ local, initial, db, channel = null, onWrit
     backend: 'idb',
     flush,
     pendingCount: () => pending.size,
+    keys: () => [...cache.keys()],
     getItem(key) {
       if (!isDataKey(key)) return local.getItem(key);
       return cache.has(key) ? /** @type {string} */ (cache.get(key)) : null;

@@ -96,11 +96,12 @@
  */
 
 /**
- * واجهة التخزين المحقونة (getItem/setItem/removeItem).
+ * واجهة التخزين المحقونة (getItem/setItem/removeItem). keys اختيارية لتنظيف نسخ التالف القديمة.
  * @typedef {object} StorageLike
  * @property {(key: string) => string|null} getItem
  * @property {(key: string, value: string) => void} setItem
  * @property {(key: string) => void} removeItem
+ * @property {() => string[]} [keys]
  */
 
 export {};

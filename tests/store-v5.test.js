@@ -79,11 +79,11 @@ describe('المخطط 5: التنظيف', () => {
     const st = memoryStorage({ [STATE_KEY]: raw });
     const store = createStore(st, { now: NOW });
     expect(store.getState().exams).toHaveLength(1);
-    // 'streak-3' بلا جلسات تدعمه: يُسحب عند التحميل (تقييم ديناميكي) والمجهول 'bogus' يُسقط
+    // 'streak-3' بلا جلسات تدعمه: يُسحب عند التحميل (تقييم ديناميكي)، والمجهول 'bogus' يبقى (قد يكون من إصدار أحدث)
     expect(store.getState().achievements.unlocked['streak-3']).toBeUndefined();
-    expect(store.getState().achievements.unlocked.bogus).toBeUndefined();
+    expect(store.getState().achievements.unlocked.bogus).toBe('2026-11-04');
     expect(Object.keys(st.data).some((k) => k.includes('__corrupt_'))).toBe(true);
-    expect(store.takeNotices().join(' ')).toMatch(/2 عنصراً/);
+    expect(store.takeNotices().join(' ')).toMatch(/1 عنصراً/);
   });
   it('إصدار 6 مرفوض', () => {
     expect(sanitizeState({ ...v5(), schemaVersion: 6 }).ok).toBe(false);

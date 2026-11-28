@@ -39,8 +39,13 @@ export function createInitialAchievements() {
   return { unlocked: {} };
 }
 
+// مفاتيح خطرة لا تُنسخ إلى كائنات الحالة (حماية من تلويث النموذج الأولي عبر JSON)
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 /**
- * تنظيف عند التحميل/الاستيراد: يسقط المعرّفات المجهولة والتواريخ الفاسدة ويعيد عددها.
+ * تنظيف عند التحميل/الاستيراد: يسقط التواريخ الفاسدة ويعيد عددها.
+ * معرّف وسام لا يعرفه هذا الإصدار يُحفظ كما هو (قد يكون من إصدار أحدث) ولا يُعرض ولا يُحتسب،
+ * فلا يضيع عند أول حفظ. المعرّفات الخطرة لا تُنسخ.
  * @param {unknown} raw
  */
 export function sanitizeAchievements(raw) {
@@ -50,7 +55,8 @@ export function sanitizeAchievements(raw) {
   let dropped = 0;
   if (src && typeof src === 'object' && !Array.isArray(src)) {
     for (const [id, date] of Object.entries(src)) {
-      if (BADGE_IDS.has(id) && typeof date === 'string' && isValidDateStr(date)) unlocked[id] = date;
+      const safeId = typeof id === 'string' && id.length > 0 && id.length <= 120 && !UNSAFE_KEYS.has(id);
+      if (safeId && typeof date === 'string' && isValidDateStr(date)) unlocked[id] = date;
       else dropped++;
     }
   } else if (src !== null && src !== undefined) {
@@ -495,8 +501,15 @@ export function applyAchievements(state, today) {
       changed = true;
     }
   }
+  // معرّفات الأوسمة التي لا يعرفها هذا الإصدار: تبقى كما هي (لا تُفتح ولا تُسحب ولا تُحتسب)،
+  // حتى لا يضيع وسام أنشأه إصدار أحدث عند أول حفظ.
+  for (const [id, date] of Object.entries(stored)) {
+    if (BADGE_IDS.has(id) || UNSAFE_KEYS.has(id)) continue;
+    if (typeof date === 'string' && isValidDateStr(date)) unlocked[id] = date;
+  }
   if (!changed) return { state, newly, revoked };
-  return { state: { ...state, achievements: { unlocked } }, newly, revoked };
+  // نُبقي أي حقول أخرى في achievements (قد تكون من إصدار أحدث) ولا نستبدل الكائن كاملاً.
+  return { state: { ...state, achievements: { ...(state.achievements || {}), unlocked } }, newly, revoked };
 }
 
 /**
