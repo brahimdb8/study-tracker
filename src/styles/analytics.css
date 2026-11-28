@@ -5,7 +5,7 @@
 
 .month-stepper { display: flex; align-items: center; gap: .4rem; }
 .month-stepper .calendar-title { min-width: 8.5rem; text-align: center; font-weight: 700; }
-.icon-btn { width: 2.2rem; height: 2.2rem; display: grid; place-items: center; border-radius: .5rem; background: var(--bg); border: 1px solid var(--border); color: var(--text); cursor: pointer; font-size: 1rem; }
+.icon-btn { width: 2.2rem; height: 2.2rem; display: grid; place-items: center; border-radius: .5rem; background: var(--bg); border: 1px solid var(--border); color: var(--text); cursor: pointer; font-size: 1rem; font-family: inherit; }
 .icon-btn:hover:not(:disabled) { border-color: var(--accent); }
 .icon-btn:disabled { opacity: .35; cursor: default; }
 
@@ -24,7 +24,7 @@
 /* الرأس: رقم واحد كبير + شريط توزيع صباح/مساء */
 .hero { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1.5rem; align-items: center; padding: 1.2rem 0 1.4rem; border-bottom: 1px solid var(--border); margin-bottom: 1.2rem; }
 .hero-figure { font-size: 3.4rem; font-weight: 700; line-height: 1.05; color: var(--text); }
-.hero-figure small { font-size: 1.2rem; font-weight: 600; color: var(--muted); margin-inline-start: .3rem; }
+.hero-figure small { font-size: 1.2rem; font-weight: 500; color: var(--muted); margin-inline-start: .3rem; }
 .hero-sub { color: var(--ink2); margin-top: .4rem; font-size: .95rem; }
 .delta { display: inline-block; margin-top: .6rem; padding: .15rem .6rem; border-radius: 999px; font-size: .82rem; font-weight: 700; background: var(--bg); color: var(--ink2); border: 1px solid var(--border); }
 .delta.up { color: var(--delta-up); border-color: var(--delta-up-bd); }
@@ -137,8 +137,8 @@
 .chart-table-wrap { overflow-x: auto; }
 .chart-table { width: 100%; border-collapse: collapse; font-size: .85rem; }
 .chart-table th, .chart-table td { padding: .35rem .6rem; text-align: start; border-bottom: 1px solid var(--border); }
-.chart-table thead th { color: var(--muted); font-weight: 600; }
-.chart-table tbody th { font-weight: 600; color: var(--ink2); }
+.chart-table thead th { color: var(--muted); font-weight: 500; }
+.chart-table tbody th { font-weight: 500; color: var(--ink2); }
 
 [hidden] { display: none !important; }
 

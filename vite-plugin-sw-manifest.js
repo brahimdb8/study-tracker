@@ -5,7 +5,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
 const SW_ENTRY = 'sw';
-const SKIP_PUBLIC = new Set(['_headers', '_redirects']); // ملفات استضافة لا تخدم المتصفح
+const SKIP_PUBLIC = new Set(['_headers', '_redirects', 'fonts/tajawal/OFL.txt']); // ملفات لا يُحتاج تخزينها مسبقاً
 
 /** @param {string|Uint8Array} data */
 const hash = (data) => createHash('sha256').update(data).digest('hex').slice(0, 12);

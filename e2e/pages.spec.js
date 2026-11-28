@@ -18,6 +18,7 @@ test.describe('الصفحات الخمس', () => {
       const errors = trackErrors(page);
       await page.goto(p.url);
       await expect(page.locator(p.ready).first()).toBeVisible();
+      await page.evaluate(() => (document.fonts ? document.fonts.ready : Promise.resolve()));
       // انتظر استقرار الرسوم المتحركة/إعادة الرسم
       await page.waitForTimeout(400);
 

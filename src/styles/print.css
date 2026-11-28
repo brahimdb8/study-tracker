@@ -1,7 +1,8 @@
 /* تقرير الطباعة: ثابت فاتح ومناسب للحبر مهما كان ثيم التطبيق (لا يستعمل tokens.css عمداً). */
+@import './fonts.css';
 :root { color-scheme: light; --ink: #111827; --muted: #4b5563; --line: #d1d5db; --soft: #f3f4f6; --accent: #0369a1; }
 * { box-sizing: border-box; }
-body { margin: 0; background: #e5e7eb; color: var(--ink); font-family: system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif; font-size: 13px; line-height: 1.6; }
+body { margin: 0; background: #e5e7eb; color: var(--ink); font-family: var(--font-ui); font-size: 13px; line-height: 1.6; }
 .toolbar { position: sticky; top: 0; z-index: 5; display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; padding: 0.7rem 1rem; background: #fff; border-bottom: 1px solid var(--line); }
 .tb-btn { font: inherit; font-weight: bold; border: 1px solid var(--accent); color: var(--accent); background: #fff; border-radius: 6px; padding: 0.4rem 0.9rem; cursor: pointer; text-decoration: none; }
 .tb-primary { background: var(--accent); color: #fff; }

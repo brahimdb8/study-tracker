@@ -121,6 +121,8 @@ export function storedState(page) {
 export async function gotoReady(page, url, readySelector) {
   await page.goto(url);
   await page.locator(readySelector).first().waitFor();
+  // الخط المضمّن قد يغيّر المقاسات بعد التحميل: ننتظره قبل لقطات/axe/قياسات العرض
+  await page.evaluate(() => (document.fonts ? document.fonts.ready : Promise.resolve()));
 }
 
 /** يجمع أخطاء console وأخطاء الصفحة غير الملتقطة */

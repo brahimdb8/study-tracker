@@ -93,6 +93,25 @@ describe('البناء: sw.js وقائمة التخزين المسبق', () => {
     expect(entries.every((e) => /^[0-9a-f]{12}$/.test(e.revision))).toBe(true);
   });
 
+  it('الخطوط: ستة woff2 فقط في precache، ولا OFL، وpreload يطابق ملفاً مبصوماً موجوداً', () => {
+    const urls = entries.map((e) => e.url);
+    const fonts = urls.filter((u) => u.endsWith('.woff2'));
+    expect(fonts).toHaveLength(6);
+    expect(fonts.every((u) => u.startsWith('assets/'))).toBe(true);
+    expect(urls.some((u) => u.endsWith('.woff'))).toBe(false);
+    expect(urls).not.toContain('fonts/tajawal/OFL.txt');
+
+    for (const p of ['index', 'analytics', 'achievements', 'settings', 'print']) {
+      const html = readFileSync(join(out, `${p}.html`), 'utf8');
+      const href = html.match(/<link rel="preload" href="([^"]+)" as="font"/)?.[1];
+      expect(href, p).toBeTruthy();
+      expect(href, p).toContain('tajawal-arabic-400-normal');
+      const rel = href.replace(/^\.\//, '');
+      expect(urls, p).toContain(rel);
+      expect(existsSync(join(out, rel)), p).toBe(true);
+    }
+  });
+
   it('البناء حتمي: بناءان متتاليان بالنسخة نفسها (لا كاش جديد بلا تغيير)', async () => {
     const out2 = mkdtempSync(join(tmpdir(), 'st-build2-'));
     try {
