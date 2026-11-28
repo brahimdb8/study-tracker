@@ -79,6 +79,29 @@ export async function isOfflineReady() {
   } catch { return false; }
 }
 
+/**
+ * ينتظر جاهزية العمل دون اتصال بعد انتهاء الفحص السريع، بلا مهلة زمنية.
+ * يُبلّغ مرة واحدة فقط عند توفّر تسجيل نشط، ولا يرمي إن لم يُدعم SW أو فشل التسجيل.
+ * @param {(ready: boolean) => void} callback
+ * @param {ServiceWorkerContainer|null} [serviceWorker] يُحقن في الاختبارات
+ * @returns {() => void} دالة لإلغاء المتابعة
+ */
+export function whenOfflineReady(callback, serviceWorker = defaultServiceWorker()) {
+  if (!serviceWorker) return () => {};
+  let cancelled = false;
+  try {
+    Promise.resolve(serviceWorker.ready)
+      .then((reg) => { if (!cancelled) callback(!!(reg && reg.active)); })
+      .catch(() => { /* فشل التسجيل: يبقى النص كما هو بلا ضجيج */ });
+  } catch { /* بيئة غير متوقعة: لا شيء */ }
+  return () => { cancelled = true; };
+}
+
+/** @returns {ServiceWorkerContainer|null} */
+function defaultServiceWorker() {
+  if (!enabled()) return null;
+  try { return navigator.serviceWorker || null; } catch { return null; }
+}
 /** يفحص وجود نسخة جديدة الآن (زر في الإعدادات). يعيد false إن لم يتوفر SW. */
 export async function checkForUpdate() {
   if (!regPromise) return false;
