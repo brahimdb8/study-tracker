@@ -63,8 +63,10 @@ export async function bootData(env) {
       try { db.close(); } catch { /* تجاهل */ }
       return readOnlyResult({ version: idbNewer, raw: idbRaw }, 'idb');
     }
-  } else if (localNewer !== null) {
-    // قاعدة IndexedDB فارغة والنسخة المحلية أحدث: لا ترحيل ولا كتابة، فقط حماية السجل.
+  }
+  // أي مصدر أحدث يوقف التطبيق، حتى لو كان المصدر الآخر قديماً: لا نختار «الأحدث» تلقائياً
+  // لأن رقم المخطط يعني التوافق لا حداثة البيانات. لا ترحيل ولا كتابة، فقط حماية السجل.
+  if (localNewer !== null) {
     try { db.close(); } catch { /* تجاهل */ }
     return readOnlyResult({ version: localNewer, raw: localRaw }, 'local');
   }

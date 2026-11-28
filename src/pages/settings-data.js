@@ -1,5 +1,6 @@
 import { MAX_FREEZES_PER_MONTH } from '../core/constants.js';
 import { isValidDateStr, todayStr } from '../core/dates.js';
+import { createPendingButtons } from '../ui/pending-buttons.js';
 import { flushStoreNotices } from '../ui/status-ui.js';
 import { showToast } from '../ui/toast.js';
 import { showUndoToast } from '../ui/undo.js';
@@ -9,6 +10,9 @@ import { bootInfo } from '../data/boot.js';
 const $ = (id) => document.getElementById(id);
 
 export function initData(store, { onImported }) {
+  // الاستيراد والاستعادة ينتظران تثبيت النسخة الاحتياطية: نُعطّل أزرارهما معاً
+  const gate = createPendingButtons([$('import-btn'), $('restore-backup-btn'), $('import-file')]);
+
   function syncFields() {
     const s = store.getState().settings;
     $('tracking-start').max = todayStr();
@@ -18,13 +22,15 @@ export function initData(store, { onImported }) {
 
   // تبادل الحالة مع نسخة ما قبل الاستيراد (يخدم تراجع الاستيراد والزر الدائم، وهو قابل للتراجع بدوره)
   function undoSwap() {
-    const res = store.swapPreImportBackup();
-    if (!res.ok) return res;
-    flushStoreNotices(store, showToast);
-    syncFields();
-    onImported();
-    syncRestoreButton();
-    return { ok: true };
+    return gate.run(async () => {
+      const res = await store.swapPreImportBackup();
+      if (!res.ok) return res;
+      flushStoreNotices(store, showToast);
+      syncFields();
+      onImported();
+      syncRestoreButton();
+      return { ok: true };
+    });
   }
 
   // حالة التخزين: IndexedDB (الافتراضي) أو الرجوع إلى localStorage. زر حذف النسخة القديمة بعد الترحيل بنقرتين
@@ -57,8 +63,8 @@ export function initData(store, { onImported }) {
     $('restore-backup-row').style.display = store.hasPreImportBackup() ? '' : 'none';
   }
 
-  $('restore-backup-btn').addEventListener('click', () => {
-    const res = undoSwap();
+  $('restore-backup-btn').addEventListener('click', async () => {
+    const res = await undoSwap();
     if (!res.ok) { showToast(res.error, 'error'); return; }
     showUndoToast('تمت استعادة النسخة السابقة ↩️', undoSwap, { timeoutMs: 10000 });
   });
@@ -104,9 +110,9 @@ export function initData(store, { onImported }) {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       // بدل confirm(): يُطبَّق الاستيراد فوراً (بعد التحقق من الملف) وتُحفظ نسخة منك، ويمكن التراجع
-      const res = store.importJSON(String(reader.result));
+      const res = await gate.run(() => store.importJSON(String(reader.result)));
       if (!res.ok) { showToast(res.error, 'error'); return; }
       flushStoreNotices(store, showToast);
       syncFields();

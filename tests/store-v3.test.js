@@ -61,9 +61,9 @@ describe('ترقية المخطط 2 → 4 (مسار المرحلة 2 داخل ت
     expect(second.takeNotices()).toEqual([]);
   });
 
-  it('استيراد ملف تصدير من المرحلة 1 يُرقّى', () => {
+  it('استيراد ملف تصدير من المرحلة 1 يُرقّى', async () => {
     const store = createStore(memoryStorage(), { now: NOW });
-    const res = store.importJSON(JSON.stringify({ ...phase1State(), exportedAt: 'x' }));
+    const res = await store.importJSON(JSON.stringify({ ...phase1State(), exportedAt: 'x' }));
     expect(res.ok).toBe(true);
     expect(store.getState().schemaVersion).toBe(5);
     expect(store.getState().sessions).toHaveLength(2);
@@ -76,7 +76,7 @@ describe('ترقية المخطط 2 → 4 (مسار المرحلة 2 داخل ت
 });
 
 describe('حقول المرحلة 2', () => {
-  it('تصدير ثم استيراد يحفظ المواد والأيام الاستثنائية والتجميد والجلسات بموادها', () => {
+  it('تصدير ثم استيراد يحفظ المواد والأيام الاستثنائية والتجميد والجلسات بموادها', async () => {
     const a = createStore(memoryStorage(), { now: NOW });
     let s = a.getState();
     const subj = addSubject(s.subjects, { name: 'كيمياء' });
@@ -85,7 +85,7 @@ describe('حقول المرحلة 2', () => {
     a.commit({ ...s, subjects: subj.subjects, sessions: sess.sessions, dayOffs: off.dayOffs, settings: { ...s.settings, freezesPerMonth: 4 } });
 
     const b = createStore(memoryStorage(), { now: NOW });
-    expect(b.importJSON(a.exportJSON()).ok).toBe(true);
+    expect((await b.importJSON(a.exportJSON())).ok).toBe(true);
     expect(b.getState().subjects).toEqual(a.getState().subjects);
     expect(b.getState().dayOffs).toEqual(a.getState().dayOffs);
     expect(b.getState().sessions).toEqual(a.getState().sessions);

@@ -124,6 +124,40 @@ test.describe('4) الإعدادات: تصدير واستيراد مع تراج�
     await expect.poll(count).toBe(0);
   });
 
+  test('أزرار الاستيراد والاستعادة والتراجع تتعطل أثناء انتظار الكتابة', async ({ page }) => {
+    await gotoReady(page, '/settings.html', '#plan-rows > *');
+    const rich = richState();
+    await page.locator('#import-file').setInputFiles({
+      name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(rich)),
+    });
+    await expect(page.locator('.toast-undo')).toContainText('الاستيراد');
+    const count = async () => (await storedState(page)).sessions.length;
+
+    // نقرة استعادة برمجية: نلتقط حالة التعطيل فوراً بعد بدء الانتظار (قبل اكتمال الكتابة)
+    const disabled = await page.evaluate(() => {
+      const restore = document.getElementById('restore-backup-btn');
+      const imp = document.getElementById('import-btn');
+      restore.click();
+      return { restore: restore.disabled, import: imp.disabled };
+    });
+    expect(disabled).toEqual({ restore: true, import: true });
+    await expect.poll(count).toBe(0);
+    await expect(page.locator('#restore-backup-btn')).toBeEnabled();
+
+    const restoreToast = page.locator('.toast-undo').filter({ hasText: 'تمت استعادة' });
+    await expect(restoreToast).toBeVisible();
+    const undoDisabled = await page.evaluate(() => {
+      const all = document.querySelectorAll('.toast-undo .undo-btn');
+      const b = all[all.length - 1];
+      if (!b) return null;
+      b.click();
+      return b.disabled;
+    });
+    expect(undoDisabled).toBe(true);
+    await expect.poll(count).toBe(rich.sessions.length);
+    expect(await page.locator('#import-btn').isEnabled()).toBe(true);
+  });
+
   test('ملف غير صالح يُرفض برسالة ولا يمس البيانات', async ({ page }) => {
     await gotoReady(page, '/settings.html', '#plan-rows > *');
     await page.locator('#import-file').setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('{"x":1}') });

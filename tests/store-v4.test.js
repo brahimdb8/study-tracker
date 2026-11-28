@@ -73,9 +73,9 @@ describe('ترقية المخطط 3 → 4', () => {
     expect(store.getState().settings.timer).toEqual(DEFAULT_TIMER_SETTINGS);
   });
 
-  it('استيراد ملف v3 يُرقّى ويُحفظ ما قبل الاستيراد', () => {
+  it('استيراد ملف v3 يُرقّى ويُحفظ ما قبل الاستيراد', async () => {
     const store = createStore(memoryStorage(), { now: NOW });
-    const res = store.importJSON(JSON.stringify({ ...v3State(), exportedAt: 'x' }));
+    const res = await store.importJSON(JSON.stringify({ ...v3State(), exportedAt: 'x' }));
     expect(res.ok).toBe(true);
     expect(store.getState().schemaVersion).toBe(5);
     expect(store.getState().sessions).toHaveLength(1);
@@ -94,12 +94,12 @@ describe('settings.timer في المخطط 4', () => {
     expect(b.settings.timer.focusMins).toBe(25);
   });
 
-  it('قيم صالحة تُحفظ كما هي ذهاباً وإياباً (تصدير/استيراد)', () => {
+  it('قيم صالحة تُحفظ كما هي ذهاباً وإياباً (تصدير/استيراد)', async () => {
     const timer = { focusMins: 50, shortMins: 10, longMins: 30, longEvery: 3, sound: false, notify: true };
     const a = createStore(memoryStorage(), { now: NOW });
     a.commit({ ...a.getState(), settings: { ...a.getState().settings, timer } });
     const b = createStore(memoryStorage(), { now: NOW });
-    expect(b.importJSON(a.exportJSON()).ok).toBe(true);
+    expect((await b.importJSON(a.exportJSON())).ok).toBe(true);
     expect(b.getState().settings.timer).toEqual(timer);
   });
 

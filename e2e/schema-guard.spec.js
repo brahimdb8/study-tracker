@@ -51,6 +51,7 @@ test.describe('سجل بمخطط أحدث', () => {
     const raw = newerStateRaw();
     await writeStoredStateRaw(page, raw);
     const before = await dataSnapshot(page);
+    expect(Array.isArray(before)).toBe(true);
 
     await context.setOffline(true);
     try {
@@ -63,11 +64,48 @@ test.describe('سجل بمخطط أحدث', () => {
         await expectNoAxeViolations(page);
       }
       expect(await storedStateRaw(page)).toBe(raw);
-      expect(await dataSnapshot(page)).toEqual(before);
+      const after = await dataSnapshot(page);
+      expect(Array.isArray(after)).toBe(true);
+      expect(after).toEqual(before);
       expect(errors, 'أخطاء console/الصفحة').toEqual([]);
     } finally {
       await context.setOffline(false);
     }
+  });
+
+  test('تعارض المصدرين: IndexedDB قديمة وlocalStorage أحدث → بوابة ولا كتابة', async ({ page }) => {
+    await gotoReady(page, '/index.html', HOME_READY);
+    const idbRaw = await storedStateRaw(page);
+    const localRaw = newerStateRaw();
+    await page.evaluate((raw) => localStorage.setItem('studyTracker:v2', raw), localRaw);
+    const before = await dataSnapshot(page);
+    expect(Array.isArray(before)).toBe(true);
+
+    await page.reload({ waitUntil: 'commit' });
+    await expect(page.locator('#readonly-title')).toBeVisible();
+    await expect(page.locator('.readonly-meta')).toContainText('6');
+    expect(await storedStateRaw(page)).toBe(idbRaw);
+    expect(await page.evaluate(() => localStorage.getItem('studyTracker:v2'))).toBe(localRaw);
+    expect(await dataSnapshot(page)).toEqual(before);
+  });
+
+  test('dataSnapshot يرفض عند فشل IndexedDB بدل null', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'desktop-dark', 'يكفي تركيب واحد لاختبار الرفض');
+    await page.goto('about:blank');
+    await page.evaluate(() => {
+      Object.defineProperty(window, 'indexedDB', {
+        configurable: true,
+        value: {
+          open: () => {
+            const req = {};
+            setTimeout(() => { if (req.onerror) req.onerror(); }, 0);
+            return req;
+          },
+        },
+      });
+    });
+    const rejected = await dataSnapshot(page).then(() => false, () => true);
+    expect(rejected).toBe(true);
   });
 
   test('زر تنزيل JSON يعطي النص الخام نفسه', async ({ page }, testInfo) => {

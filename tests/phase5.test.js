@@ -48,28 +48,28 @@ describe('restoreSession', () => {
 });
 
 describe('store: تبادل نسخة ما قبل الاستيراد', () => {
-  it('تراجع الاستيراد ثم تراجع التراجع بلا فقد', () => {
+  it('تراجع الاستيراد ثم تراجع التراجع بلا فقد', async () => {
     const st = memoryStorage();
     const store = createStore(st, { now: NOW });
     const a = { ...store.getState(), sessions: [session('2026-11-10', 'morning', 30)] };
     store.commit(a);
     expect(store.hasPreImportBackup()).toBe(false);
-    expect(store.swapPreImportBackup().ok).toBe(false);
+    expect((await store.swapPreImportBackup()).ok).toBe(false);
     const other = { ...createInitialState(TODAY), sessions: [session('2026-11-09', 'evening', 45)] };
-    expect(store.importJSON(JSON.stringify(other)).ok).toBe(true);
+    expect((await store.importJSON(JSON.stringify(other))).ok).toBe(true);
     expect(store.getState().sessions[0].minutes).toBe(45);
     expect(store.hasPreImportBackup()).toBe(true);
-    expect(store.swapPreImportBackup().ok).toBe(true);
+    expect((await store.swapPreImportBackup()).ok).toBe(true);
     expect(store.getState().sessions[0].minutes).toBe(30);
-    expect(store.swapPreImportBackup().ok).toBe(true);
+    expect((await store.swapPreImportBackup()).ok).toBe(true);
     expect(store.getState().sessions[0].minutes).toBe(45);
     expect(JSON.parse(st.getItem(STATE_KEY)).sessions[0].minutes).toBe(45);
   });
-  it('نسخة تالفة تُرفض دون المساس بالحالة', () => {
+  it('نسخة تالفة تُرفض دون المساس بالحالة', async () => {
     const st = memoryStorage();
     const store = createStore(st, { now: NOW });
     st.setItem(PRE_IMPORT_BACKUP_KEY, '{bad');
-    expect(store.swapPreImportBackup().ok).toBe(false);
+    expect((await store.swapPreImportBackup()).ok).toBe(false);
   });
 });
 

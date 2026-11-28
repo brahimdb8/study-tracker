@@ -146,7 +146,7 @@ test.describe('العمل دون اتصال', () => {
   test('الإعدادات تعرض «جاهز للعمل دون اتصال» وإصدار التطبيق', async ({ page }) => {
     await gotoReady(page, '/settings.html', '#plan-rows > *');
     await expect(page.locator('#pwa-status')).toContainText('جاهز للعمل دون اتصال');
-    await expect(page.locator('#pwa-version')).toContainText('0.9.1');
+    await expect(page.locator('#pwa-version')).toContainText('0.9.2');
     await expect(page.locator('#pwa-install-hint')).not.toBeEmpty();
   });
 });

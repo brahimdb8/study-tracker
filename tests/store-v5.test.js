@@ -71,7 +71,7 @@ describe('ترقية المخطط 4 → 5', () => {
 
 describe('المخطط 5: التنظيف', () => {
   const v5 = (over = {}) => ({ ...v4State(), schemaVersion: 5, exams: [], achievements: { unlocked: {} }, ...over });
-  it('أوسمة وامتحانات تالفة تُسقط وتُحصى وتُحفظ نسخة الأصل', () => {
+  it('تنظيف: امتحان تالف يُسقط، ووسام غير مدعوم يُسحب، ومجهول يبقى، مع نسخة الأصل', () => {
     const raw = JSON.stringify(v5({
       achievements: { unlocked: { 'streak-3': '2026-11-04', bogus: '2026-11-04' } },
       exams: [{ id: 'e1', name: 'فيزياء', date: '2026-12-01' }, { id: 'e2', name: '', date: 'x' }],
@@ -150,47 +150,47 @@ describe('فتح الأوسمة أثناء الاستخدام', () => {
 });
 
 describe('الاستيراد والأوسمة', () => {
-  it('تصدير v5 ثم استيراد: التواريخ كما هي ولا إشعارات فتح', () => {
+  it('تصدير v5 ثم استيراد: التواريخ كما هي ولا إشعارات فتح', async () => {
     const a = createStore(memoryStorage(), { now: NOW });
     a.commit({ ...a.getState(), sessions: [sess('x', '2026-11-10', 600)], exams: [{ id: 'e', name: 'امتحان', date: '2026-12-01' }] });
     const json = a.exportJSON();
     const b = createStore(memoryStorage(), { now: NOW });
-    expect(b.importJSON(json).ok).toBe(true);
+    expect((await b.importJSON(json)).ok).toBe(true);
     expect(b.getState().achievements.unlocked['hours-10']).toBe('2026-11-10');
     expect(b.getState().exams).toHaveLength(1);
     expect(b.takeUnlocks()).toEqual([]);
   });
 
-  it('استيراد ملف v4: يُقبل ويُعاد حساب الأوسمة المستحقة مع إشعار مجمّع', () => {
+  it('استيراد ملف v4: يُقبل ويُعاد حساب الأوسمة المستحقة مع إشعار مجمّع', async () => {
     const store = createStore(memoryStorage(), { now: NOW });
     store.takeNotices();
-    expect(store.importJSON(JSON.stringify(v4State())).ok).toBe(true);
+    expect((await store.importJSON(JSON.stringify(v4State()))).ok).toBe(true);
     expect(store.getState().schemaVersion).toBe(5);
     expect(store.getState().achievements.unlocked['hours-10']).toBe('2026-11-10');
     expect(store.takeNotices().some((n) => /وسام|أوسمة/.test(n))).toBe(true);
   });
 
-  it('استيراد ملف v5 فيه وسام مخزَّن بلا جلسات تدعمه: يُسحب مع إشعار (التقييم من السجل)', () => {
+  it('استيراد ملف v5 فيه وسام مخزَّن بلا جلسات تدعمه: يُسحب مع إشعار (التقييم من السجل)', async () => {
     const store = createStore(memoryStorage(), { now: NOW });
     store.takeNotices();
     const file = { ...v4State({ sessions: [] }), schemaVersion: 5, exams: [], achievements: { unlocked: { 'streak-30': '2026-05-05' } } };
-    expect(store.importJSON(JSON.stringify(file)).ok).toBe(true);
+    expect((await store.importJSON(JSON.stringify(file))).ok).toBe(true);
     expect(store.getState().achievements.unlocked['streak-30']).toBeUndefined();
     expect(store.takeNotices().join(' ')).toMatch(/سُحب/);
   });
 
-  it('استيراد ملف v2 يُقبل ويُرقّى إلى 5', () => {
+  it('استيراد ملف v2 يُقبل ويُرقّى إلى 5', async () => {
     const store = createStore(memoryStorage(), { now: NOW });
     const v2 = { schemaVersion: 2, sessions: [sess('a', '2026-11-10', 30)], dayMeta: {}, plan: null, settings: {} };
-    expect(store.importJSON(JSON.stringify(v2)).ok).toBe(true);
+    expect((await store.importJSON(JSON.stringify(v2))).ok).toBe(true);
     expect(store.getState().schemaVersion).toBe(5);
   });
 
-  it('استعادة نسخة ما قبل الاستيراد تُبقي الأوسمة المدعومة بجلساتها', () => {
+  it('استعادة نسخة ما قبل الاستيراد تُبقي الأوسمة المدعومة بجلساتها', async () => {
     const store = createStore(memoryStorage(), { now: NOW });
     store.commit({ ...store.getState(), sessions: [sess('x', '2026-11-10', 600)] });
-    store.importJSON(JSON.stringify({ ...v4State({ sessions: [] }) }));
-    expect(store.swapPreImportBackup().ok).toBe(true);
+    await store.importJSON(JSON.stringify({ ...v4State({ sessions: [] }) }));
+    expect((await store.swapPreImportBackup()).ok).toBe(true);
     expect(store.getState().achievements.unlocked['hours-10']).toBe('2026-11-10');
   });
 });

@@ -370,6 +370,26 @@ export function createStore(storage, { now = () => new Date() } = {}) {
     }
   }
 
+  /**
+   * كتابة مضمونة للنسخ الحرجة: تنتظر المعاملة في التخزين الهجين وتُبلّغ بالفشل،
+   * أو تستعمل الكتابة المتزامنة في التخزين المحلي/الوهمي.
+   * @param {string} key @param {string} value
+   * @returns {Promise<boolean>}
+   */
+  async function durableWrite(key, value) {
+    const fn = /** @type {any} */ (storage).writeDurable;
+    if (typeof fn === 'function') {
+      try {
+        await fn.call(storage, key, value);
+        return true;
+      } catch (e) {
+        lastError = e;
+        return false;
+      }
+    }
+    return safeWrite(key, value);
+  }
+
   /** @param {string} key */
   function readRaw(key) {
     try { return storage.getItem(key); } catch { return null; }
@@ -418,8 +438,16 @@ export function createStore(storage, { now = () => new Date() } = {}) {
 
   function persist() {
     const ok = safeWrite(STATE_KEY, JSON.stringify(state));
-    if (!ok) notices.push('تعذّر الحفظ في المتصفح (قد تكون المساحة ممتلئة أو التخزين محجوباً).');
-    return ok;
+    if (!ok) {
+      notices.push('تعذّر الحفظ في المتصفح (قد تكون المساحة ممتلئة أو التخزين محجوباً).');
+      return false;
+    }
+    // بدء الإفراغ فوراً بدل انتظار الجدولة (يبقى أفضل جهد عند إغلاق الصفحة).
+    const flush = /** @type {any} */ (storage).flush;
+    if (typeof flush === 'function') {
+      try { void flush.call(storage); } catch { /* flush يعالج أخطاءه */ }
+    }
+    return true;
   }
 
   function loadLegacy() {
@@ -594,7 +622,7 @@ export function createStore(storage, { now = () => new Date() } = {}) {
 
     // تبادل الحالة الحالية مع نسخة ما قبل الاستيراد (تراجع الاستيراد، وتراجع التراجع بالاستدعاء نفسه).
     // الحالة الحالية تُحفظ نسخةً جديدة قبل الاستبدال فلا يضيع شيء في أي اتجاه.
-    swapPreImportBackup() {
+    async swapPreImportBackup() {
       if (lockedNewer) return { ok: false, error: 'بياناتك من إصدار أحدث؛ حدّث التطبيق أولاً.' };
       const raw = readRaw(PRE_IMPORT_BACKUP_KEY);
       if (raw === null) return { ok: false, error: 'لا توجد نسخة سابقة للاستعادة.' };
@@ -606,7 +634,10 @@ export function createStore(storage, { now = () => new Date() } = {}) {
       } catch {
         return { ok: false, error: 'النسخة السابقة تالفة ولا يمكن استعادتها.' };
       }
-      safeWrite(PRE_IMPORT_BACKUP_KEY, JSON.stringify(state));
+      const backupOk = await durableWrite(PRE_IMPORT_BACKUP_KEY, JSON.stringify(state));
+      if (!backupOk) {
+        return { ok: false, error: 'تعذّر حفظ نسخة الأمان قبل الاستعادة (قد تكون المساحة ممتلئة أو التخزين محجوباً). بياناتك لم تتغيّر. حرّر مساحة ثم أعد المحاولة، أو صدّر نسخة احتياطية أولاً.' };
+      }
       state = next;
       refreshAchievements({ silent: true });
       persist();
@@ -616,7 +647,7 @@ export function createStore(storage, { now = () => new Date() } = {}) {
 
     // يقبل نسخة بمخطط 2 أو 3 أو 4 أو 5 أو تصدير النسخة القديمة (فيه studyLogs)
     /** @param {string} text */
-    importJSON(text) {
+    async importJSON(text) {
       if (lockedNewer) return { ok: false, error: 'بياناتك من إصدار أحدث؛ حدّث التطبيق أولاً.' };
       let data;
       try { data = JSON.parse(text); } catch { return { ok: false, error: 'الملف ليس JSON صالحاً.' }; }
@@ -633,7 +664,11 @@ export function createStore(storage, { now = () => new Date() } = {}) {
         return { ok: false, error: 'الملف ليس نسخة احتياطية من هذا التطبيق.' };
       }
 
-      safeWrite(PRE_IMPORT_BACKUP_KEY, JSON.stringify(state)); // أمان: نسخة ما قبل الاستيراد
+      // لا نستبدل شيئاً قبل تثبيت نسخة ما قبل الاستيراد كتابةً فعلية.
+      const backupOk = await durableWrite(PRE_IMPORT_BACKUP_KEY, JSON.stringify(state));
+      if (!backupOk) {
+        return { ok: false, error: 'تعذّر حفظ نسخة الأمان قبل الاستيراد (قد تكون المساحة ممتلئة أو التخزين محجوباً). بياناتك لم تتغيّر. حرّر مساحة ثم أعد المحاولة، أو صدّر نسخة احتياطية أولاً.' };
+      }
       state = next;
       refreshAchievements({ silent: true }); // إعادة الحساب بعد الاستيراد: إضافة فقط
       persist();

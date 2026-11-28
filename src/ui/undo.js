@@ -21,7 +21,7 @@ function getBox() {
 
 /**
  * @param {string} message نص الإجراء المنفَّذ ("تم حذف الجلسة")
- * @param {() => ({ok: boolean, error?: string} | void)} onUndo ينفّذ التراجع؛ يُعيد {ok:false,error} عند الفشل
+ * @param {() => ({ok: boolean, error?: string} | void | Promise<{ok: boolean, error?: string} | void>)} onUndo ينفّذ التراجع؛ يُعيد {ok:false,error} عند الفشل
  * @param {{timeoutMs?: number, actionLabel?: string}} [opts]
  */
 export function showUndoToast(message, onUndo, { timeoutMs = 6000, actionLabel = 'تراجع' } = {}) {
@@ -51,14 +51,32 @@ export function showUndoToast(message, onUndo, { timeoutMs = 6000, actionLabel =
     setTimeout(() => t.remove(), 300);
   }
   function arm() {
+    if (btn.disabled) return; // أثناء عملية غير متزامنة لا يُغلق الإشعار تحت يد المستخدم
     clearTimeout(timer);
     timer = setTimeout(close, timeoutMs);
   }
   function undo() {
-    if (done) return;
-    close();
+    if (done || btn.disabled) return;
     const res = onUndo();
-    if (res && res.ok === false) showToast(res.error || 'تعذّر التراجع.', 'error');
+    const maybePromise = /** @type {any} */ (res);
+    if (maybePromise && typeof maybePromise.then === 'function') {
+      // تراجع ينتظر كتابة/استعادة: نُبقي الزر معطلاً حتى ينتهي، فلا ضغط مزدوج
+      btn.disabled = true;
+      clearTimeout(timer);
+      maybePromise
+        .then((outcome) => {
+          if (outcome && outcome.ok === false) showToast(outcome.error || 'تعذّر التراجع.', 'error');
+          else showToast('تم التراجع ↩️', 'success');
+          close();
+        })
+        .catch(() => {
+          showToast('تعذّر التراجع.', 'error');
+          close();
+        });
+      return;
+    }
+    close();
+    if (maybePromise && maybePromise.ok === false) showToast(maybePromise.error || 'تعذّر التراجع.', 'error');
     else showToast('تم التراجع ↩️', 'success');
   }
 

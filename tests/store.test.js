@@ -49,38 +49,38 @@ describe('store', () => {
     expect(Object.keys(st.data).some((k) => k.includes('__corrupt_'))).toBe(true);
   });
 
-  it('تصدير ثم استيراد يعيد نفس البيانات', () => {
+  it('تصدير ثم استيراد يعيد نفس البيانات', async () => {
     const a = createStore(memoryStorage(), { now: NOW });
     const added = addSession(a.getState().sessions, { date: '2026-11-11', minutes: 45, period: 'evening', note: 'فيزياء' });
     a.commit({ ...a.getState(), sessions: added.sessions });
     const text = a.exportJSON();
 
     const b = createStore(memoryStorage(), { now: NOW });
-    expect(b.importJSON(text).ok).toBe(true);
+    expect((await b.importJSON(text)).ok).toBe(true);
     expect(b.getState().sessions).toEqual(a.getState().sessions);
   });
 
-  it('استيراد تصدير النسخة القديمة (studyLogs) يعمل', () => {
+  it('استيراد تصدير النسخة القديمة (studyLogs) يعمل', async () => {
     const store = createStore(memoryStorage(), { now: NOW });
-    const res = store.importJSON(JSON.stringify({ version: 2, studyLogs: { '2026-11-10': { morningMins: 60, eveningMins: 30, quality: 'poor' } } }));
+    const res = await store.importJSON(JSON.stringify({ version: 2, studyLogs: { '2026-11-10': { morningMins: 60, eveningMins: 30, quality: 'poor' } } }));
     expect(res.ok).toBe(true);
     expect(buildDayIndex(store.getState().sessions)['2026-11-10'].totalMins).toBe(90);
   });
 
-  it('استيراد ملف غير صالح يُرفض دون المساس بالبيانات', () => {
+  it('استيراد ملف غير صالح يُرفض دون المساس بالبيانات', async () => {
     const st = memoryStorage();
     const store = createStore(st, { now: NOW });
     const before = JSON.stringify(store.getState());
-    expect(store.importJSON('not json').ok).toBe(false);
-    expect(store.importJSON('{"hello":1}').ok).toBe(false);
-    expect(store.importJSON('{"schemaVersion":2}').ok).toBe(false);
+    expect((await store.importJSON('not json')).ok).toBe(false);
+    expect((await store.importJSON('{"hello":1}')).ok).toBe(false);
+    expect((await store.importJSON('{"schemaVersion":2}')).ok).toBe(false);
     expect(JSON.stringify(store.getState())).toBe(before);
   });
 
-  it('الاستيراد الناجح يحفظ نسخة ما قبله', () => {
+  it('الاستيراد الناجح يحفظ نسخة ما قبله', async () => {
     const st = memoryStorage();
     const store = createStore(st, { now: NOW });
-    store.importJSON(JSON.stringify({ studyLogs: { '2026-11-10': { morning: 1 } } }));
+    await store.importJSON(JSON.stringify({ studyLogs: { '2026-11-10': { morning: 1 } } }));
     expect(st.data[PRE_IMPORT_BACKUP_KEY]).toBeTruthy();
   });
 

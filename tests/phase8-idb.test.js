@@ -75,6 +75,23 @@ describe('التخزين الهجين', () => {
     expect((await readAll(db)).get(STATE_KEY)).toBe('X');
   });
 
+  it('writeDurable يثبت فوراً بلا طابور، ويرمي عند فشل المعاملة ثم يصلح', async () => {
+    const f = new IDBFactory();
+    const real = await openDb(f);
+    let fail = true;
+    const flaky = { transaction: (...a) => { if (fail) throw new Error('quota'); return real.transaction(...a); } };
+    const s = createHybridStorage({ local: fakeLocal(), initial: new Map(), db: /** @type {any} */ (flaky) });
+
+    await expect(s.writeDurable(STATE_KEY, 'X')).rejects.toThrow('quota');
+    expect(s.getItem(STATE_KEY)).toBeNull();
+    expect(s.pendingCount()).toBe(0);
+
+    fail = false;
+    await s.writeDurable(STATE_KEY, 'X');
+    expect(s.getItem(STATE_KEY)).toBe('X');
+    expect((await readAll(real)).get(STATE_KEY)).toBe('X');
+  });
+
   it('كتابات متتالية لنفس المفتاح تُدمج: القيمة الأخيرة فقط', async () => {
     const { db, s } = await make();
     s.setItem(STATE_KEY, '1'); s.setItem(STATE_KEY, '2'); s.setItem(STATE_KEY, '3');
@@ -246,6 +263,17 @@ describe('التكامل مع المخزن (createStore فوق التخزين ا
     expect(store2.getState().sessions.map((s) => s.id)).toEqual(['x']);
     // لا شيء من الحالة كُتب في localStorage
     expect(local.getItem(STATE_KEY)).toBeNull();
+  });
+
+  it('commit يطلق flush فوراً بدل انتظار الجدولة', async () => {
+    const f = new IDBFactory();
+    const r = await bootData({ indexedDB: f, localStorage: fakeLocal(), stateKey: STATE_KEY });
+    const store = createStore(r.storage, { now: NOW });
+    const flushSpy = vi.spyOn(r.storage, 'flush');
+    store.commit({ ...store.getState(), sessions: [sess('flush-1', '2026-11-15', 30)] });
+    expect(flushSpy).toHaveBeenCalled();
+    await r.storage.flush();
+    expect((await readAll(await openDb(f))).get(STATE_KEY)).toContain('flush-1');
   });
 
   it('ترحيل من localStorage يحفظ كل الجلسات بلا فقدان ويُبقي الأصل', async () => {

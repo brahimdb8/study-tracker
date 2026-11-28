@@ -207,7 +207,7 @@ export function clearLegacyLocalCopy({ local, existing, stateKey }) {
 
 /**
  * @param {HybridOptions} o
- * @returns {StorageLike & { flush: () => Promise<void>, backend: 'idb', pendingCount: () => number, keys: () => string[] }}
+ * @returns {StorageLike & { flush: () => Promise<void>, writeDurable: (key: string, value: string) => Promise<void>, backend: 'idb', pendingCount: () => number, keys: () => string[] }}
  */
 export function createHybridStorage({ local, initial, db, channel = null, onWriteError = () => {}, onRemote = () => {}, schedule = (fn) => { setTimeout(fn, 0); } }) {
   const cache = new Map(initial);
@@ -241,6 +241,25 @@ export function createHybridStorage({ local, initial, db, channel = null, onWrit
     schedule(() => { void flush(); });
   }
 
+  /**
+   * كتابة مضمونة: تنتظر الطابور ثم تكتب القيمة في معاملة مستقلة، وترمي عند الفشل.
+   * لا تُضاف إلى الطابور كي لا يُبلَّغ النجاح قبل تثبيت النسخة الحرجة.
+   * @param {string} key @param {string} value
+   */
+  async function writeDurable(key, value) {
+    const v = String(value);
+    await flush(); // تفريغ ما قبلها أولاً (flush لا يرمي)
+    const write = inflight
+      .then(() => writeBatch(db, new Map([[key, v]])))
+      .then(() => {
+        cache.set(key, v);
+        if (channel) channel.postMessage({ key, value: v });
+      });
+    // نُبقي سلسلة الإفراغ صالحة للمتابعة، ويرى المستدعي الفشل عبر await write
+    inflight = write.catch(() => {});
+    await write;
+  }
+
   if (channel) {
     channel.onmessage = (e) => {
       const m = e && e.data;
@@ -255,6 +274,7 @@ export function createHybridStorage({ local, initial, db, channel = null, onWrit
   return {
     backend: 'idb',
     flush,
+    writeDurable,
     pendingCount: () => pending.size,
     keys: () => [...cache.keys()],
     getItem(key) {

@@ -66,14 +66,18 @@ export function writeStoredStateRaw(page, raw) {
   }), raw);
 }
 
-/** لقطة كل مفاتيح IndexedDB وقيمها (لكشف أي كتابة غير متوقعة) */
+/** لقطة كل مفاتيح IndexedDB وقيمها (ترفض عند أي فشل كي لا تمر مقارنة null بنجاح) */
 export function dataSnapshot(page) {
-  return page.evaluate(() => new Promise((resolve) => {
+  return page.evaluate(() => new Promise((resolve, reject) => {
     const open = indexedDB.open('studyTracker', 1);
-    open.onerror = () => resolve(null);
+    open.onerror = () => reject(new Error('تعذّر فتح IndexedDB لأخذ اللقطة'));
     open.onsuccess = () => {
       const db = open.result;
-      if (!db.objectStoreNames.contains('kv')) { db.close(); resolve([]); return; }
+      if (!db.objectStoreNames.contains('kv')) {
+        db.close();
+        reject(new Error('مخزن kv غير موجود لأخذ اللقطة'));
+        return;
+      }
       const tx = db.transaction('kv', 'readonly');
       const store = tx.objectStore('kv');
       const keysReq = store.getAllKeys();
@@ -83,7 +87,11 @@ export function dataSnapshot(page) {
         db.close();
         resolve(rows.sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
       };
-      tx.onerror = () => { db.close(); resolve(null); };
+      tx.onerror = () => {
+        const err = tx.error;
+        db.close();
+        reject(err || new Error('تعذّرت قراءة اللقطة'));
+      };
     };
   }));
 }

@@ -184,11 +184,11 @@ describe('المخزن يرفض المخطط الأحدث', () => {
     expect(Object.keys(st.data).some((k) => k.includes('__corrupt_'))).toBe(false);
   });
 
-  it('الاستيراد يُرفض برسالة واضحة ولا يمس الحالة', () => {
+  it('الاستيراد يُرفض برسالة واضحة ولا يمس الحالة', async () => {
     const st = memoryStorage();
     const store = createStore(st, { now: NOW });
     const before = JSON.stringify(store.getState());
-    const res = store.importJSON(JSON.stringify(v5({ schemaVersion: 6 })));
+    const res = await store.importJSON(JSON.stringify(v5({ schemaVersion: 6 })));
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error).toMatch(/أحدث/);
     expect(JSON.stringify(store.getState())).toBe(before);
@@ -225,6 +225,36 @@ describe('إقلاع التخزين مع مخطط أحدث', () => {
     const after = await readAll(await openDb(f));
     expect([...after.keys()]).toEqual([STATE_KEY]);
     expect(after.get(STATE_KEY)).toBe(JSON.stringify(v5({ schemaVersion: 6 })));
+  });
+
+  it('IndexedDB قديمة + localStorage أحدث: بوابة أيضاً ولا كتابة', async () => {
+    const f = new IDBFactory();
+    const db = await openDb(f);
+    const idbRaw = JSON.stringify(v5());
+    await writeBatch(db, new Map([[STATE_KEY, idbRaw]]));
+    db.close();
+
+    const localRaw = JSON.stringify(v5({ schemaVersion: 6, sessions: [] }));
+    const local = fakeLocal({ [STATE_KEY]: localRaw });
+    const r = await bootData({ indexedDB: f, localStorage: local, stateKey: STATE_KEY });
+    expect(r.readOnly).toEqual({ version: 6, raw: localRaw });
+    expect(r.storage).toBeNull();
+    expect(local.getItem(MIGRATED_FLAG)).toBeNull();
+
+    const after = await readAll(await openDb(f));
+    expect(after.get(STATE_KEY)).toBe(idbRaw);
+  });
+
+  it('المصدران 5: يعمل طبيعياً بلا بوابة', async () => {
+    const f = new IDBFactory();
+    const db = await openDb(f);
+    const raw = JSON.stringify(v5());
+    await writeBatch(db, new Map([[STATE_KEY, raw]]));
+    db.close();
+    const r = await bootData({ indexedDB: f, localStorage: fakeLocal({ [STATE_KEY]: raw }), stateKey: STATE_KEY });
+    expect(r.readOnly).toBeNull();
+    expect(r.storage).not.toBeNull();
+    expect(r.migration.status).toBe('none');
   });
 
   it('بلا IndexedDB ونسخة محلية أحدث: قراءة فقط', async () => {
