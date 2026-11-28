@@ -35,6 +35,9 @@ test.describe('2) دورة المؤقت (ساعة مزيّفة)', () => {
 
   test('بدء ثم إيقاف مؤقت ثم إنهاء وحفظ دقيقتين', async ({ page }) => {
     await gotoReady(page, '/index.html', '#calendar-grid .calendar-day-btn');
+    // تثبيت الساعة: Playwright يترك الساعة المزيّفة تسير بالوقت الحقيقي بعد fastForward، فينزلق العدّاد
+    const t1 = (await page.evaluate(() => Date.now())) + 1000;
+    await page.clock.pauseAt(t1);
     await expect(page.locator('#timer-display')).toHaveText('25:00');
     await page.locator('#start-timer-btn').click();
     await expect(page.locator('#pause-timer-btn')).toBeVisible();
@@ -51,6 +54,8 @@ test.describe('2) دورة المؤقت (ساعة مزيّفة)', () => {
     await page.locator('#start-timer-btn').click(); // استئناف
     await page.clock.runFor(60_000);
     await page.locator('#stop-timer-btn').click();
+    // إعادة الزمن الحقيقي كي تُفرَّغ كتابات التخزين المؤجلة (setTimeout) إلى IndexedDB
+    await page.clock.resume();
 
     await expect(page.locator('#sessions-list')).toContainText(formatMins(2));
     await expect.poll(async () => (await storedState(page)).sessions.length).toBe(1);
