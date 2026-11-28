@@ -3,6 +3,7 @@
 // فشل IndexedDB لا يكسر شيئاً: يرجع التطبيق إلى localStorage كما كان.
 import { STATE_KEY, configureStorage, getStore } from '../core/store.js';
 import { showActionToast } from '../ui/action-toast.js';
+import { initDatePickers } from '../ui/date-picker.js';
 import { renderReadOnlyGate } from '../ui/read-only-gate.js';
 import { showToast } from '../ui/toast.js';
 import { bootData } from './boot-core.js';
@@ -45,6 +46,7 @@ if (result.readOnly) {
 
 if (result.storage) configureStorage(result.storage);
 storeRef = getStore();
+initDatePickers();
 for (const n of result.notices) storeRef.pushNotice(n);
 
 if (result.storage) {
