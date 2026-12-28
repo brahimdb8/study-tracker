@@ -63,6 +63,23 @@ test.describe('2) دورة المؤقت (ساعة مزيّفة)', () => {
     expect(s[0].source).toBe('timer');
     expect(s[0].minutes).toBe(2);
   });
+
+  test('خانة الملاحظة في المؤقت تُحفظ مع الجلسة وتُمسح بعدها', async ({ page }) => {
+    await gotoReady(page, '/index.html', '#calendar-grid .calendar-day-btn');
+    const t1 = (await page.evaluate(() => Date.now())) + 1000;
+    await page.clock.pauseAt(t1);
+    await page.locator('#timer-note').fill('حل تمارين التفاضل');
+    await page.locator('#start-timer-btn').click();
+
+    await page.clock.fastForward(65_000);
+    await page.locator('#timer-note').fill('حل تمارين التفاضل + مراجعة');
+    await page.locator('#stop-timer-btn').click();
+    await page.clock.resume();
+
+    await expect(page.locator('#sessions-list')).toContainText('حل تمارين التفاضل + مراجعة');
+    await expect(page.locator('#timer-note')).toHaveValue('');
+    await expect.poll(async () => (await storedState(page)).sessions[0]?.note).toBe('حل تمارين التفاضل + مراجعة');
+  });
 });
 
 test.describe('3) أول وسام والاحتفال', () => {

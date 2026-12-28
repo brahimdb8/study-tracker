@@ -3,15 +3,15 @@
 //
 // الحالة (state) كائن عادي لا يُعدَّل بل تُرجع الدوال نسخة جديدة:
 //   { phase: 'idle'|'focus'|'shortBreak'|'longBreak',
-//     running, durationSec, remainingSec, endTime, startedAt, subject, cycle, cycleDate }
+//     running, durationSec, remainingSec, endTime, startedAt, subject, note, cycle, cycleDate }
 //
 // - الحالة المعروضة «paused» مشتقّة: أي طور غير idle وليس جارياً (انظر getView).
 // - endTime (مللي ثانية) يُعتمد عليه أثناء الجريان؛ remainingSec يُعتمد عليه أثناء الإيقاف المؤقت.
 // - الدوال لا تنفّذ آثاراً جانبية: ما يجب فعله (تسجيل جلسة، إشعار...) يعود في قائمة `events`.
 //
 // أحداث:
-//   { type: 'focusCompleted', id, minutes, startedAt, subject, early }  ← جلسة تُسجَّل
-//   { type: 'phaseChanged', from, to, at }                              ← للإشعار والصوت
+//   { type: 'focusCompleted', id, minutes, startedAt, subject, note?, early }  ← جلسة تُسجَّل
+//   { type: 'phaseChanged', from, to, at }                                    ← للإشعار والصوت
 /** @typedef {import('./types.js').TimerSettings} TimerSettings */
 /** @typedef {'idle'|'focus'|'shortBreak'|'longBreak'} PomodoroPhase */
 /**
@@ -23,11 +23,12 @@
  * @property {number|null} endTime
  * @property {number|null} startedAt
  * @property {string|null} subject
+ * @property {string} note
  * @property {number} cycle
  * @property {string|null} cycleDate
  */
 /**
- * @typedef {{ type: 'focusCompleted', id: string, minutes: number, startedAt: number|null, subject: string|null, early: boolean }
+ * @typedef {{ type: 'focusCompleted', id: string, minutes: number, startedAt: number|null, subject: string|null, note?: string, early: boolean }
  *   | { type: 'phaseChanged', from: PomodoroPhase, to: PomodoroPhase, at: number }} PomodoroEvent
  */
 import { DEFAULT_TIMER_SETTINGS, TIMER_LIMITS } from './constants.js';
@@ -36,7 +37,11 @@ import { formatDate, isValidDateStr } from './dates.js';
 /** @type {PomodoroPhase[]} */
 export const PHASES = ['idle', 'focus', 'shortBreak', 'longBreak'];
 export const MAX_PHASE_SEC = 180 * 60;
+export const MAX_TIMER_NOTE = 200;
 const MAX_CYCLE = TIMER_LIMITS.longEvery.max;
+
+/** @param {unknown} v @returns {string} */
+const cleanNote = (v) => (typeof v === 'string' ? v.slice(0, MAX_TIMER_NOTE) : '');
 
 // ---------- إعدادات المؤقت ----------
 
@@ -107,7 +112,7 @@ export function validateTimerSettings(input) {
 export function createIdleState() {
   return {
     phase: 'idle', running: false, durationSec: 0, remainingSec: 0,
-    endTime: null, startedAt: null, subject: null, cycle: 0, cycleDate: null,
+    endTime: null, startedAt: null, subject: null, note: '', cycle: 0, cycleDate: null,
   };
 }
 
@@ -146,6 +151,7 @@ function startBreak(state, { at, config, cycle, cycleDate }) {
     endTime: at + sec * 1000,
     startedAt: at,
     subject: null,
+    note: '',
     cycle,
     cycleDate,
   };
@@ -179,12 +185,14 @@ export function advance(state, now, config) {
     const at = /** @type {number} */ (s.endTime);
     if (s.phase === 'focus') {
       const cycle = s.cycle + 1;
+      const note = s.note.trim();
       events.push({
         type: 'focusCompleted',
         id: `pomo-${s.startedAt}`,
         minutes: Math.floor(s.durationSec / 60),
         startedAt: s.startedAt,
         subject: s.subject,
+        ...(note ? { note } : {}),
         early: false,
       });
       s = startBreak(s, { at, config, cycle, cycleDate: formatDate(new Date(at)) });
@@ -198,15 +206,16 @@ export function advance(state, now, config) {
   return { state: s, events };
 }
 
-// بدء تركيز جديد (من idle فقط). subject: معرّف المادة أو null.
+// بدء تركيز جديد (من idle فقط). subject: معرّف المادة أو null، note: ملاحظة اختيارية.
 /**
  * @param {PomodoroState} state
  * @param {number} now
  * @param {TimerSettings} config
  * @param {unknown} [subject]
+ * @param {unknown} [note]
  * @returns {PomodoroState}
  */
-export function startFocus(state, now, config, subject = null) {
+export function startFocus(state, now, config, subject = null, note = '') {
   if (state.phase !== 'idle') return state;
   const s = normalizeCycle(state, now);
   const sec = config.focusMins * 60;
@@ -219,7 +228,16 @@ export function startFocus(state, now, config, subject = null) {
     endTime: now + sec * 1000,
     startedAt: now,
     subject: typeof subject === 'string' ? subject : null,
+    note: cleanNote(note),
   };
+}
+
+// تحديث ملاحظة جلسة التركيز الجارية فقط
+/** @param {PomodoroState} state @param {unknown} note @returns {PomodoroState} */
+export function setNote(state, note) {
+  if (state.phase !== 'focus') return state;
+  const next = cleanNote(note);
+  return next === state.note ? state : { ...state, note: next };
 }
 
 /** @param {PomodoroState} state @param {number} now @returns {PomodoroState} */
@@ -251,12 +269,14 @@ export function stop(state, now) {
     /** @type {PomodoroEvent[]} */
     const events = [];
     if (minutes >= 1) {
+      const note = state.note.trim();
       events.push({
         type: 'focusCompleted',
         id: `pomo-${state.startedAt}`,
         minutes,
         startedAt: state.startedAt,
         subject: state.subject,
+        ...(note ? { note } : {}),
         early: true,
       });
     }
@@ -292,6 +312,7 @@ export function getView(state, now, config) {
     cycle: s.cycle,
     cycleLength: config.longEvery,
     subject: s.subject,
+    note: s.note,
   };
 }
 
@@ -321,6 +342,7 @@ export function sanitizePomodoroState(raw) {
     durationSec: dur,
     startedAt: raw.startedAt,
     subject: raw.phase === 'focus' && typeof raw.subject === 'string' ? raw.subject : null,
+    note: raw.phase === 'focus' ? cleanNote(raw.note) : '',
   };
 
   if (raw.running === true) {

@@ -158,6 +158,8 @@ button.nav-link { font: inherit; font-weight: inherit; cursor: pointer; }
 .timer-section { text-align: center; }
 .timer-subject { display: flex; gap: 0.5rem; align-items: center; justify-content: center; flex-wrap: wrap; margin-bottom: 0.4rem; font-size: 0.85rem; color: var(--muted); }
 .timer-subject select { min-width: 150px; max-width: 100%; }
+.timer-note { display: flex; justify-content: center; margin-bottom: 0.4rem; }
+.timer-note input { width: 100%; max-width: 340px; }
 .timer-ring-wrap { position: relative; width: min(230px, 70vw); aspect-ratio: 1; margin: 0.6rem auto; }
 .timer-ring-wrap #timer-ring, .timer-ring-wrap .ring { display: block; width: 100%; height: 100%; }
 .ring-track { stroke: var(--ring-track); }

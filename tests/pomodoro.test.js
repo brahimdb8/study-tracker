@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_TIMER_SETTINGS } from '../src/core/constants.js';
 import {
   advance, createIdleState, getView, pause, remainingOf, resume, sanitizePomodoroState,
-  sanitizeTimerSettings, startFocus, stop, validateTimerSettings,
+  sanitizeTimerSettings, setNote, startFocus, stop, validateTimerSettings,
 } from '../src/core/pomodoro.js';
 
 const MIN = 60_000;
@@ -270,5 +270,37 @@ describe('sanitizePomodoroState', () => {
   });
   it('المادة لا تُحفظ في الاستراحة', () => {
     expect(sanitizePomodoroState({ ...run, phase: 'shortBreak' }).subject).toBeNull();
+  });
+});
+
+describe('ملاحظة المؤقت', () => {
+  it('تُحفظ مع startFocus وsetNote، وتُشذَّب عند تسجيل الجلسة، وتُمسح عند الاستراحة', () => {
+    let s = startFocus(createIdleState(), T0, cfg(), 'math', '  مراجعة الفصل الأول  ');
+    expect(s.note).toBe('  مراجعة الفصل الأول  ');
+    s = setNote(s, '  حل تمارين الجبر  ');
+    const r = finishFocus(s, T0);
+    expect(r.events[0]).toEqual({
+      type: 'focusCompleted', id: `pomo-${T0}`, minutes: 25, startedAt: T0, subject: 'math', note: 'حل تمارين الجبر', early: false,
+    });
+    expect(r.state.note).toBe('');
+  });
+
+  it('الإنهاء المبكر يمرّر الملاحظة، والمسافات الفارغة لا تضيف note، والحد 200 حرف', () => {
+    const long = 'أ'.repeat(250);
+    const s = startFocus(createIdleState(), T0, cfg(), null, long);
+    expect(s.note).toHaveLength(200);
+    const r = stop(s, T0 + 2 * MIN);
+    expect(r.events[0].note).toBe('أ'.repeat(200));
+
+    const blank = startFocus(createIdleState(), T0, cfg(), null, '   ');
+    const rBlank = stop(blank, T0 + 2 * MIN);
+    expect('note' in rBlank.events[0]).toBe(false);
+  });
+
+  it('setNote لا تغيّر شيئاً خارج طور التركيز', () => {
+    const idle = createIdleState();
+    expect(setNote(idle, 'نص')).toBe(idle);
+    const brk = finishFocus(startFocus(idle, T0, cfg()), T0).state;
+    expect(setNote(brk, 'نص')).toBe(brk);
   });
 });

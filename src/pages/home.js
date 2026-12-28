@@ -14,7 +14,7 @@ import { computeStreak, dayOffFor, dayProgress, evaluateDay, freezeInfo, weekPro
 import { STATE_KEY, getStorage, getStore } from '../core/store.js';
 import { subjectById } from '../core/subjects.js';
 import {
-  advance, createIdleState, getView, pause, resume, startFocus, stop,
+  advance, createIdleState, getView, pause, resume, setNote, startFocus, stop,
 } from '../core/pomodoro.js';
 import { POMODORO_KEY, loadPomodoro, savePomodoro } from '../core/timer.js';
 import {
@@ -495,6 +495,7 @@ function onQualityChange() {
 // الآلة نقية في core/pomodoro.js؛ هنا فقط: الحفظ، تسجيل الجلسة، الصوت/الإشعار، والعرض.
 let pomo = createIdleState();
 let timerSubject = null;       // المادة المختارة قبل البدء
+let timerNote = '';            // الملاحظة المكتوبة قبل البدء
 let ring = null;
 let dotsKey = '';
 let subjectSig = '';
@@ -521,6 +522,7 @@ function recordFocus(e) {
     period: periodFromTimestamp(e.startedAt),
     startedAt: e.startedAt,
     subject,
+    note: e.note || '',
     source: 'timer',
   });
   if (!res.ok) {
@@ -549,6 +551,9 @@ function applyEvents(events, { silent = false } = {}) {
   let duplicate = false;
   for (const e of events) {
     if (e.type === 'focusCompleted') {
+      timerNote = '';
+      const noteEl = $('timer-note');
+      if (noteEl) noteEl.value = '';
       if (recordFocus(e) === 'dup') duplicate = true;
     } else if (e.type === 'phaseChanged') {
       change = e;
@@ -610,6 +615,11 @@ function renderTimer(now = Date.now()) {
   ring.update(v.progress, v.phase);
   renderDots(v.cycle, v.cycleLength);
   populateTimerSubjects(v.subject, v.phase === 'focus');
+  const noteEl = $('timer-note');
+  if (noteEl) {
+    const wantedNote = v.phase === 'focus' ? v.note : timerNote;
+    if (document.activeElement !== noteEl && noteEl.value !== wantedNote) noteEl.value = wantedNote;
+  }
 
   const idle = v.phase === 'idle';
   $('start-timer-btn').style.display = idle || !v.running ? '' : 'none';
@@ -639,7 +649,7 @@ function tick() {
 function onStart() {
   unlockAudio();
   const now = Date.now();
-  if (pomo.phase === 'idle') pomo = startFocus(pomo, now, timerCfg(), timerSubject);
+  if (pomo.phase === 'idle') pomo = startFocus(pomo, now, timerCfg(), timerSubject, timerNote);
   else pomo = resume(pomo, now);
   persistPomo();
   renderTimer(now);
@@ -652,8 +662,11 @@ function onPause() {
 }
 
 function onStop() {
+  const prevNote = pomo.phase === 'focus' ? pomo.note : timerNote;
   const r = stop(pomo, Date.now());
   pomo = r.state;
+  const saved = r.events.some((e) => e.type === 'focusCompleted');
+  if (!saved && prevNote) timerNote = prevNote; // إلغاء أقل من دقيقة لا يُفقد ما كتبه المستخدم
   applyEvents(r.events, { silent: true });
   persistPomo();
   renderTimer();
@@ -713,6 +726,15 @@ function init() {
   select.addEventListener('change', onQualityChange);
 
   $('timer-subject').addEventListener('change', (e) => { timerSubject = e.target.value || null; });
+  $('timer-note').addEventListener('input', (e) => {
+    const val = e.target.value;
+    if (pomo.phase === 'focus') {
+      pomo = setNote(pomo, val);
+      persistPomo();
+    } else {
+      timerNote = val.slice(0, 200);
+    }
+  });
   $('start-timer-btn').addEventListener('click', onStart);
   $('pause-timer-btn').addEventListener('click', onPause);
   $('stop-timer-btn').addEventListener('click', onStop);

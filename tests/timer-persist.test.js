@@ -70,6 +70,20 @@ describe('حفظ المؤقت واستعادته', () => {
     expect(() => savePomodoro(broken, startFocus(createIdleState(), T0, cfg))).not.toThrow();
     expect(loadPomodoro(broken).state).toEqual(createIdleState());
   });
+
+  it('حفظ واستعادة ملاحظة التركيز مع توافق الحمولة القديمة بلا note', () => {
+    const st = memoryStorage();
+    savePomodoro(st, startFocus(createIdleState(), T0, cfg, 'math', 'تلخيص الدرس'));
+    expect(loadPomodoro(st).state.note).toBe('تلخيص الدرس');
+
+    // حمولة قديمة مخزّنة بلا خاصية note تبقى صالحة
+    const legacyPayload = {
+      v: 1, phase: 'focus', running: true, durationSec: 1500, remainingSec: 1500,
+      endTime: T0 + 1500_000, startedAt: T0, subject: 'math', cycle: 0, cycleDate: null,
+    };
+    st.setItem(POMODORO_KEY, JSON.stringify(legacyPayload));
+    expect(loadPomodoro(st).state).toMatchObject({ phase: 'focus', note: '' });
+  });
 });
 
 describe('تحويل مؤقت المرحلة 1–3 الجاري', () => {
