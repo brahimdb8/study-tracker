@@ -40,6 +40,7 @@ describe('tokens.css', () => {
     ['on-accent', 'btn-primary'], ['on-accent', 'btn-warning'], ['on-accent', 'btn-danger'], ['on-accent', 'border-strong'],
     ['toast-fg', 'toast-bg'], ['on-accent', 'toast-ok-bg'], ['on-accent', 'toast-err-bg'], ['text', 'tip-bg'], ['muted', 'tip-bg'],
     ...['ok', 'comp', 'bad', 'frozen', 'excused'].flatMap((k) => [[`st-${k}-fg`, `st-${k}-bg`], [`st-${k}-on`, `st-${k}-bd`]]),
+    ...['p1', 'p2', 'p3'].map((k) => [`st-${k}-fg`, `st-${k}-bg`]),
     ['delta-up', 'bg'], ['delta-down', 'bg'],
     // المرحلة 6.5: كل تدرج يُختبر عند طرفيه
     ['on-hero', 'hero-a'], ['on-hero', 'hero-b'], ['on-hero-2', 'hero-a'], ['on-hero-2', 'hero-b'],
@@ -49,6 +50,7 @@ describe('tokens.css', () => {
   const NONTEXT = [
     ['border-strong', 'bg'], ['border-strong', 'panel'], ['ring-focus', 'bg'], ['ring-focus', 'panel'], ['ring-break', 'bg'], ['ring-break', 'panel'],
     ['st-ok-bd', 'bg'], ['st-comp-bd', 'bg'], ['st-bad-bd', 'bg'], ['st-frozen-bd', 'bg'], ['st-excused-bd', 'bg'],
+    ['st-p1-bd', 'bg'], ['st-p2-bd', 'bg'], ['st-p3-bd', 'bg'],
     ['c-morning', 'bg'], ['c-evening', 'bg'], ['c-main', 'bg'], ['c-target', 'bg'],
     ['ring-hero', 'hero-a'], ['ring-hero', 'hero-b'], ['c-best', 'card-a'], ['c-best', 'card-b'],
     ...['start', 'streak', 'hours', 'habit', 'commit'].flatMap((k) => ['bg', 'panel', 'card-b'].map((b) => [`cat-${k}`, b])),

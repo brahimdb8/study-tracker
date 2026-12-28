@@ -294,3 +294,46 @@ test.describe('7) الأوسمة ديناميكية: حذف الجلسة الم�
     expect(errors).toEqual([]);
   });
 });
+
+test.describe('8) تدرّج ألوان التقويم حسب نسبة الإنجاز', () => {
+  test.use({ seed: emptyState(), motionOff: true });
+
+  test('يتدرّج اليوم من 25% ← 58% ← 99% ← مكتمل ✓ مع بقاء الدليل واضحاً', async ({ page }) => {
+    const errors = trackErrors(page);
+    await gotoReady(page, '/index.html', '#calendar-grid .calendar-day-btn');
+
+    await expect(page.locator('#calendar-legend .bg-compensated')).toBeVisible();
+    await expect(page.locator('#calendar-legend .bg-progress-1')).toBeVisible();
+    await expect(page.locator('#calendar-legend .bg-progress-2')).toBeVisible();
+    await expect(page.locator('#calendar-legend .bg-progress-3')).toBeVisible();
+
+    const dayBtn = page.locator('#calendar-grid .calendar-day-btn[data-date="2026-11-16"]');
+    await expect(dayBtn).toHaveClass(/bg-default/);
+
+    // 30 من 120 دقيقة = 25% (درجة 1)
+    await page.locator('#session-mins').fill('30');
+    await page.locator('#session-submit').click();
+    await expect(dayBtn).toHaveClass(/bg-progress-1/);
+    await expect(dayBtn).toHaveAttribute('aria-label', /25%/);
+    await expect(dayBtn.locator('.day-meter-fill')).toHaveCSS('width', /.+/);
+
+    // +40 = 70 من 120 دقيقة = 58% (درجة 2)
+    await page.locator('#session-mins').fill('40');
+    await page.locator('#session-submit').click();
+    await expect(dayBtn).toHaveClass(/bg-progress-2/);
+    await expect(dayBtn).toHaveAttribute('aria-label', /58%/);
+
+    // +49 = 119 من 120 دقيقة = 99% (درجة 3 — متبقية دقيقة واحدة!)
+    await page.locator('#session-mins').fill('49');
+    await page.locator('#session-submit').click();
+    await expect(dayBtn).toHaveClass(/bg-progress-3/);
+    await expect(dayBtn).toHaveAttribute('aria-label', /99%/);
+
+    // +1 = 120 من 120 دقيقة = مكتمل ✓
+    await page.locator('#session-mins').fill('1');
+    await page.locator('#session-submit').click();
+    await expect(dayBtn).toHaveClass(/bg-success/);
+    await expect(dayBtn).toContainText('✓');
+    expect(errors).toEqual([]);
+  });
+});

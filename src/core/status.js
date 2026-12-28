@@ -199,6 +199,27 @@ export function freezeInfo(ctx, monthKey) {
   return { allowance, used, remaining: Math.max(0, allowance - used) };
 }
 
+// نسبة إنجاز اليوم ودرجته اللونية للعرض فقط (0: بلا إنجاز/مستثنى، 1: 1-49%، 2: 50-79%، 3: 80-99%، 4: ≥100%)
+/**
+ * @param {string} dateStr
+ * @param {EvalCtx} ctx
+ * @returns {{ studiedMins: number, targetMins: number, pct: number, tier: 0|1|2|3|4 }}
+ */
+export function dayProgress(dateStr, ctx) {
+  if (dateStr > ctx.today || (ctx.trackingStart && dateStr < ctx.trackingStart) || dayOffIndex(ctx).has(dateStr)) {
+    return { studiedMins: 0, targetMins: 0, pct: 0, tier: 0 };
+  }
+  const targetMins = targetsForDate(ctx.plan, dateStr).totalMins;
+  const studiedMins = dayTotals(ctx.index, dateStr).totalMins;
+  if (targetMins <= 0) return { studiedMins, targetMins: 0, pct: 0, tier: 0 };
+  if (studiedMins >= targetMins) return { studiedMins, targetMins, pct: 100, tier: 4 };
+  if (studiedMins <= 0) return { studiedMins: 0, targetMins, pct: 0, tier: 0 };
+  const pct = Math.min(99, Math.max(1, Math.round((studiedMins / targetMins) * 100)));
+  /** @type {1|2|3} */
+  const tier = pct >= 80 ? 3 : pct >= 50 ? 2 : 1;
+  return { studiedMins, targetMins, pct, tier };
+}
+
 // تقدّم الأسبوع الذي يقع فيه التاريخ
 /**
  * @param {string} dateStr

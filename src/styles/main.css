@@ -122,7 +122,9 @@ button.nav-link { font: inherit; font-weight: inherit; cursor: pointer; }
   justify-content: center;
   gap: 1px;
 }
-.day-sym { font-size: 0.65rem; line-height: 1; min-height: 0.65rem; }
+.day-sym { font-size: 0.65rem; line-height: 1; min-height: 0.65rem; display: flex; align-items: center; justify-content: center; width: 100%; }
+.day-meter { width: 72%; height: 4px; border-radius: 999px; background: color-mix(in srgb, currentColor 24%, transparent); overflow: hidden; display: block; }
+.day-meter-fill { display: block; height: 100%; border-radius: 999px; background: currentColor; }
 .calendar-day-btn.is-today .day-num { text-decoration: underline; text-underline-offset: 3px; }
 .calendar-day-btn:hover:not(:disabled) { border-color: var(--accent); transform: translateY(-2px); }
 .calendar-day-btn.selected { outline: 2px solid var(--accent); box-shadow: 0 0 10px var(--glow); }
@@ -130,6 +132,9 @@ button.nav-link { font: inherit; font-weight: inherit; cursor: pointer; }
 .bg-success { background-color: var(--st-ok-bg) !important; border-color: var(--st-ok-bd) !important; color: var(--st-ok-fg) !important; }
 .bg-compensated { background-color: var(--st-comp-bg) !important; border-color: var(--st-comp-bd) !important; color: var(--st-comp-fg) !important; }
 .bg-danger { background-color: var(--st-bad-bg) !important; border-color: var(--st-bad-bd) !important; color: var(--st-bad-fg) !important; }
+.bg-progress-1 { background-color: var(--st-p1-bg) !important; border-color: var(--st-p1-bd) !important; color: var(--st-p1-fg) !important; }
+.bg-progress-2 { background-color: var(--st-p2-bg) !important; border-color: var(--st-p2-bd) !important; color: var(--st-p2-fg) !important; }
+.bg-progress-3 { background-color: var(--st-p3-bg) !important; border-color: var(--st-p3-bd) !important; color: var(--st-p3-fg) !important; }
 .bg-default { background-color: var(--panel) !important; border-color: var(--border) !important; color: var(--text) !important; }
 .bg-future { background-color: var(--panel) !important; border-color: var(--panel) !important; opacity: 0.3; cursor: not-allowed !important; }
 
@@ -145,7 +150,9 @@ button.nav-link { font: inherit; font-weight: inherit; cursor: pointer; }
   color: var(--muted);
 }
 .legend-item { display: flex; align-items: center; gap: 0.3rem; }
-.color-box { width: 18px; height: 18px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; font-size: 0.7rem; font-weight: bold; line-height: 1; }
+.color-box { width: 18px; height: 18px; border-radius: 4px; border: 1px solid transparent; display: inline-flex; align-items: center; justify-content: center; font-size: 0.7rem; font-weight: bold; line-height: 1; }
+.legend-swatches { display: inline-flex; align-items: center; gap: 2px; }
+.color-box-sm { width: 10px; height: 18px; border-radius: 3px; border: 1px solid transparent; display: inline-block; }
 
 /* المؤقت (بومودورو) */
 .timer-section { text-align: center; }

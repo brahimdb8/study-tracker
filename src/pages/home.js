@@ -10,7 +10,7 @@ import {
   PERIOD_LABEL, SOURCE_LABEL, addSession, dayTotals, periodFromTimestamp,
   removeSession, restoreSession, sessionsForDate, splitMins, updateSession,
 } from '../core/sessions.js';
-import { computeStreak, dayOffFor, evaluateDay, freezeInfo, weekProgress } from '../core/status.js';
+import { computeStreak, dayOffFor, dayProgress, evaluateDay, freezeInfo, weekProgress } from '../core/status.js';
 import { STATE_KEY, getStorage, getStore } from '../core/store.js';
 import { subjectById } from '../core/subjects.js';
 import {
@@ -23,7 +23,7 @@ import {
 import { createRing } from '../ui/timer-ring.js';
 import { NAV_KEYS, navigateDate } from '../core/calendar-nav.js';
 import {
-  QUALITY_OPTIONS, STATUS_CLASS, STATUS_LABEL, STATUS_SYMBOL, flushStoreNotices, renderStatusLegend, statusText, subjectChip,
+  QUALITY_OPTIONS, calendarCellMeta, flushStoreNotices, renderStatusLegend, statusText, subjectChip,
 } from '../ui/status-ui.js';
 import { initWizard } from '../ui/wizard.js';
 import { celebrateGoals, initUnlockAnnouncer } from '../ui/celebrate.js';
@@ -113,9 +113,10 @@ function renderCalendar(ctx) {
     if (day >= 1 && day <= n) {
       const dateStr = dateOf(day);
       const status = statuses[day];
+      const cellMeta = calendarCellMeta(status, dayProgress(dateStr, ctx));
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `calendar-day-btn ${STATUS_CLASS[status]}${dateStr === selected ? ' selected' : ''}${dateStr === today ? ' is-today' : ''}`;
+      btn.className = `calendar-day-btn ${cellMeta.className}${dateStr === selected ? ' selected' : ''}${dateStr === today ? ' is-today' : ''}`;
       btn.dataset.date = dateStr;
       btn.tabIndex = dateStr === tabDate ? 0 : -1;
       btn.disabled = status === 'future';
@@ -125,9 +126,20 @@ function renderCalendar(ctx) {
       const sym = document.createElement('span');
       sym.className = 'day-sym';
       sym.setAttribute('aria-hidden', 'true');
-      sym.textContent = STATUS_SYMBOL[status];
+      if (cellMeta.pct !== null) {
+        const meter = document.createElement('span');
+        meter.className = 'day-meter';
+        const fill = document.createElement('span');
+        fill.className = 'day-meter-fill';
+        fill.style.width = `${cellMeta.pct}%`;
+        meter.appendChild(fill);
+        sym.appendChild(meter);
+      } else {
+        sym.textContent = cellMeta.symbol;
+      }
       btn.append(num, sym);
-      btn.setAttribute('aria-label', `${day} ${MONTHS_AR[view.month]}${dateStr === today ? ' (اليوم)' : ''} — ${STATUS_LABEL[status]}`);
+      btn.title = cellMeta.label;
+      btn.setAttribute('aria-label', `${day} ${MONTHS_AR[view.month]}${dateStr === today ? ' (اليوم)' : ''} — ${cellMeta.label}`);
       btn.setAttribute('aria-pressed', String(dateStr === selected));
       if (dateStr === today) btn.setAttribute('aria-current', 'date');
       if (status !== 'future') btn.addEventListener('click', () => { focusDate = dateStr; selectDate(dateStr); });
@@ -206,7 +218,10 @@ function renderWeek(ctx) {
 function renderDayStatus(ctx) {
   const status = evaluateDay(selected, ctx);
   const off = dayOffFor(ctx, selected);
-  let text = `الحالة: ${statusText(status)}`;
+  const prog = dayProgress(selected, ctx);
+  const pctNote = (status === 'failed' || status === 'default') && prog.tier >= 1 && prog.tier <= 3
+    ? ` (${prog.pct}%)` : '';
+  let text = `الحالة: ${statusText(status)}${pctNote}`;
   if (off) text += ` — ${DAY_OFF_TYPES[off.type]}${off.note ? `: ${off.note}` : ''}`;
   $('day-status-line').textContent = text;
 

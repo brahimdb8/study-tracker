@@ -42,6 +42,9 @@
   --st-ok-bg: #166534;      --st-ok-fg: #ffffff;      --st-ok-bd: #22c55e;
   --st-comp-bg: #854d0e;    --st-comp-fg: #ffffff;    --st-comp-bd: #f59e0b;
   --st-bad-bg: #991b1b;     --st-bad-fg: #ffffff;     --st-bad-bd: #ef4444;
+  --st-p1-bg: #b83e0c;      --st-p1-fg: #ffffff;      --st-p1-bd: #fb923c;
+  --st-p2-bg: #4f6d0d;      --st-p2-fg: #ffffff;      --st-p2-bd: #bef264;
+  --st-p3-bg: #296e2a;      --st-p3-fg: #ffffff;      --st-p3-bd: #86efac;
   --st-frozen-bg: #1e3a5f;  --st-frozen-fg: #ffffff;  --st-frozen-bd: #22d3ee;
   --st-excused-bg: #4c1d95; --st-excused-fg: #ffffff; --st-excused-bd: #a78bfa;
   /* رمز الحالة فوق التعبئة الصلبة (الخريطة السنوية) */
@@ -113,6 +116,9 @@
     --st-ok-bg: #dcfce7;      --st-ok-fg: #14532d;      --st-ok-bd: #1a9446;
     --st-comp-bg: #fef3c7;    --st-comp-fg: #78350f;    --st-comp-bd: #b45309;
     --st-bad-bg: #ffe4e6;     --st-bad-fg: #881337;     --st-bad-bd: #be123c;
+    --st-p1-bg: #ffe0c8;      --st-p1-fg: #7c2d12;      --st-p1-bd: #c2410c;
+    --st-p2-bg: #eaf7c2;      --st-p2-fg: #365314;      --st-p2-bd: #4d7c0f;
+    --st-p3-bg: #d3f9c6;      --st-p3-fg: #14532d;      --st-p3-bd: #1f8a3c;
     --st-frozen-bg: #cffafe;  --st-frozen-fg: #164e63;  --st-frozen-bd: #0891b2;
     --st-excused-bg: #ede9fe; --st-excused-fg: #4c1d95; --st-excused-bd: #7c3aed;
     --st-ok-on: #0b1220; --st-comp-on: #ffffff; --st-bad-on: #ffffff; --st-frozen-on: #0b1220; --st-excused-on: #ffffff;
@@ -181,6 +187,9 @@
   --st-ok-bg: #dcfce7;      --st-ok-fg: #14532d;      --st-ok-bd: #1a9446;
   --st-comp-bg: #fef3c7;    --st-comp-fg: #78350f;    --st-comp-bd: #b45309;
   --st-bad-bg: #ffe4e6;     --st-bad-fg: #881337;     --st-bad-bd: #be123c;
+  --st-p1-bg: #ffe0c8;      --st-p1-fg: #7c2d12;      --st-p1-bd: #c2410c;
+  --st-p2-bg: #eaf7c2;      --st-p2-fg: #365314;      --st-p2-bd: #4d7c0f;
+  --st-p3-bg: #d3f9c6;      --st-p3-fg: #14532d;      --st-p3-bd: #1f8a3c;
   --st-frozen-bg: #cffafe;  --st-frozen-fg: #164e63;  --st-frozen-bd: #0891b2;
   --st-excused-bg: #ede9fe; --st-excused-fg: #4c1d95; --st-excused-bd: #7c3aed;
   --st-ok-on: #0b1220; --st-comp-on: #ffffff; --st-bad-on: #ffffff; --st-frozen-on: #0b1220; --st-excused-on: #ffffff;

@@ -45,6 +45,30 @@ export const STATUS_SHORT = {
   future: 'مستقبل',
 };
 
+export const PROGRESS_CLASS = {
+  1: 'bg-progress-1',
+  2: 'bg-progress-2',
+  3: 'bg-progress-3',
+};
+
+// يحسب صنف الخلية والرمز ونسبة التدرّج والوصف الصوتي للأيام غير المكتملة
+export function calendarCellMeta(status, progress) {
+  if ((status === 'failed' || status === 'default') && progress && progress.tier >= 1 && progress.tier <= 3) {
+    return {
+      className: PROGRESS_CLASS[progress.tier],
+      symbol: '',
+      pct: progress.pct,
+      label: status === 'failed' ? `${STATUS_LABEL.failed} (${progress.pct}%)` : `تقدّم ${progress.pct}%`,
+    };
+  }
+  return {
+    className: STATUS_CLASS[status],
+    symbol: STATUS_SYMBOL[status],
+    pct: null,
+    label: STATUS_LABEL[status],
+  };
+}
+
 export function statusText(status) {
   const sym = STATUS_SYMBOL[status];
   return sym ? `${sym} ${STATUS_LABEL[status]}` : STATUS_LABEL[status];
@@ -64,6 +88,23 @@ export function renderStatusLegend(container) {
     label.textContent = STATUS_SHORT[status];
     item.append(box, label);
     frag.appendChild(item);
+
+    if (status === 'compensated') {
+      const partial = document.createElement('span');
+      partial.className = 'legend-item';
+      const swatches = document.createElement('span');
+      swatches.className = 'legend-swatches';
+      swatches.setAttribute('aria-hidden', 'true');
+      for (const tier of [1, 2, 3]) {
+        const sw = document.createElement('span');
+        sw.className = `color-box-sm ${PROGRESS_CLASS[tier]}`;
+        swatches.appendChild(sw);
+      }
+      const pLabel = document.createElement('span');
+      pLabel.textContent = 'جزئي (1–99%)';
+      partial.append(swatches, pLabel);
+      frag.appendChild(partial);
+    }
   }
   container.replaceChildren(frag);
 }
