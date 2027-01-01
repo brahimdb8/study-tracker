@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_TIMER_SETTINGS } from '../src/core/constants.js';
 import { advance, createIdleState, pause, remainingOf, startFocus } from '../src/core/pomodoro.js';
 import {
-  LEGACY_TIMER_KEY, POMODORO_KEY, convertLegacyTimer, loadPomodoro, savePomodoro,
+  CHRONO_KEY, LEGACY_TIMER_KEY, POMODORO_KEY, TIMER_MODE_KEY, convertLegacyTimer,
+  loadChrono, loadPomodoro, loadTimerMode, saveChrono, savePomodoro, saveTimerMode,
 } from '../src/core/timer.js';
+import { createIdleChrono, startChronoFocus, stopChrono } from '../src/core/chrono.js';
 import { memoryStorage } from './helpers.js';
 
 const T0 = new Date(2026, 10, 13, 9, 0, 0).getTime();
@@ -83,6 +85,35 @@ describe('حفظ المؤقت واستعادته', () => {
     };
     st.setItem(POMODORO_KEY, JSON.stringify(legacyPayload));
     expect(loadPomodoro(st).state).toMatchObject({ phase: 'focus', note: '' });
+  });
+});
+
+describe('حفظ واستعادة المؤقت المفتوح (الكرنو) والوضع المختار', () => {
+  it('يحفظ حالة الكرنو الجارية والاستراحة ويمسح المفتاح عند idle', () => {
+    const st = memoryStorage();
+    const s = startChronoFocus(createIdleChrono(), T0, 'math', 'فصل 2');
+    saveChrono(st, s);
+    expect(loadChrono(st)).toMatchObject({ phase: 'focus', running: true, subject: 'math', note: 'فصل 2', startedAt: T0 });
+
+    const brk = stopChrono(s, T0 + 25 * 60_000).state;
+    saveChrono(st, brk);
+    expect(loadChrono(st)).toMatchObject({ phase: 'break', durationSec: 300 });
+
+    saveChrono(st, createIdleChrono());
+    expect(st.data[CHRONO_KEY]).toBeUndefined();
+  });
+
+  it('حالة كرنو تالفة تُمسح وتعود idle؛ والوضع المختار يُحفظ ويُستعاد', () => {
+    const st = memoryStorage({ [CHRONO_KEY]: '{bad' });
+    expect(loadChrono(st)).toEqual(createIdleChrono());
+    expect(st.data[CHRONO_KEY]).toBeUndefined();
+
+    expect(loadTimerMode(st)).toBe('pomodoro');
+    saveTimerMode(st, 'chrono');
+    expect(st.data[TIMER_MODE_KEY]).toBe('chrono');
+    expect(loadTimerMode(st)).toBe('chrono');
+    saveTimerMode(st, 'pomodoro');
+    expect(loadTimerMode(st)).toBe('pomodoro');
   });
 });
 

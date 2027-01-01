@@ -65,9 +65,15 @@
 
     </div>
     <div class="home-col">
-    <!-- المؤقت (بومودورو) -->
+    <!-- المؤقت (بومودورو / مفتوح) -->
     <section class="card pad-lg timer-section" id="timer-section" aria-label="مؤقت التركيز">
-      <h3>مؤقت التركيز (بومودورو) ⏱️</h3>
+      <div class="timer-head">
+        <h3 id="timer-heading">مؤقت التركيز ⏱️</h3>
+        <div class="timer-mode-switch" role="group" aria-label="نوع المؤقت">
+          <button type="button" class="mode-tab active" id="mode-pomodoro" aria-pressed="true">بومودورو</button>
+          <button type="button" class="mode-tab" id="mode-chrono" aria-pressed="false">مفتوح (كرنو)</button>
+        </div>
+      </div>
       <div class="timer-subject">
         <label for="timer-subject">المادة</label>
         <select id="timer-subject"></select>

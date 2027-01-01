@@ -16,7 +16,14 @@ import { subjectById } from '../core/subjects.js';
 import {
   advance, createIdleState, getView, pause, resume, setNote, startFocus, stop,
 } from '../core/pomodoro.js';
-import { POMODORO_KEY, loadPomodoro, savePomodoro } from '../core/timer.js';
+import {
+  advanceChrono, createIdleChrono, getChronoView, pauseChrono, resumeChrono,
+  setChronoNote, startChronoFocus, stopChrono,
+} from '../core/chrono.js';
+import {
+  CHRONO_KEY, POMODORO_KEY, TIMER_MODE_KEY, loadChrono, loadPomodoro, loadTimerMode,
+  saveChrono, savePomodoro, saveTimerMode,
+} from '../core/timer.js';
 import {
   createWakeLock, notifyPermission, playTone, showNotification, startBackgroundTicker, unlockAudio,
 } from '../ui/notify.js';
@@ -491,13 +498,17 @@ function onQualityChange() {
   showToast('تم حفظ التقييم', 'success');
 }
 
-// ---------- المؤقت (بومودورو) ----------
-// الآلة نقية في core/pomodoro.js؛ هنا فقط: الحفظ، تسجيل الجلسة، الصوت/الإشعار، والعرض.
+// ---------- المؤقت (بومودورو / الكرنو المفتوح) ----------
+// الآلتان نقيتان في core/pomodoro.js وcore/chrono.js؛ هنا فقط: التبديل، الحفظ، التسجيل، الصوت/الإشعار، والعرض.
 let pomo = createIdleState();
+let chrono = createIdleChrono();
+/** @type {import('../core/timer.js').TimerMode} */
+let timerMode = 'pomodoro';    // 'pomodoro' | 'chrono'
 let timerSubject = null;       // المادة المختارة قبل البدء
 let timerNote = '';            // الملاحظة المكتوبة قبل البدء
 let ring = null;
 let dotsKey = '';
+let infoKey = 'pomodoro';
 let subjectSig = '';
 let lastTitle = null;
 const baseTitle = document.title;
@@ -506,6 +517,9 @@ const wake = createWakeLock();
 const timerCfg = () => store.getState().settings.timer;
 const mmss = (sec) => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
 const PHASE_LABEL = { idle: '🎯 جاهز للتركيز', focus: '🎯 تركيز', shortBreak: '☕ استراحة قصيرة', longBreak: '🌿 استراحة طويلة' };
+const CHRONO_PHASE_LABEL = { idle: '⏱️ جاهز للبدء المفتوح', focus: '⏱️ تركيز مفتوح', break: '☕ استراحة مستحقة' };
+const CHRONO_TITLE = { focus: 'تركيز مفتوح', break: 'استراحة مستحقة' };
+const isTimerLocked = () => pomo.phase !== 'idle' || chrono.phase !== 'idle';
 
 // تسجيل جلسة تركيز: المعرّف ثابت (pomo-<startedAt>) فلا تتكرر الجلسة
 // مهما أُعيد تحميل الصفحة أو فُتحت في تبويبين. نعيد قراءة التخزين أولاً لنرى ما سجّله التبويب الآخر.
@@ -575,6 +589,40 @@ function persistPomo() {
   savePomodoro(storage, pomo);
 }
 
+function persistChrono() {
+  saveChrono(storage, chrono);
+}
+
+function renderTimerInfo(mode) {
+  if (mode === infoKey) return;
+  infoKey = mode;
+  const box = $('timer-info');
+  if (!box) return;
+  const frag = document.createDocumentFragment();
+  if (mode === 'chrono') {
+    const lines = [
+      '* عدّ تصاعدي مفتوح: ادرس بالمدة التي تناسبك، وعند التوقف تُحسب استراحة تلقائياً (دقيقة لكل 5د دراسة، من 5د وحتى سقف 30د).',
+      '* «إنهاء وأخذ استراحة» أو «إنهاء وحفظ» يحفظ الدقائق الكاملة المنقضية (دقيقة فأكثر). الإيقاف المؤقت لا يحفظ شيئاً.',
+      '* تُنسب الجلسة إلى يوم وفترة وقت بدئها، ويُستعاد المؤقت إن أغلقت الصفحة.',
+    ];
+    lines.forEach((txt, idx) => {
+      if (idx > 0) frag.appendChild(document.createElement('br'));
+      frag.append(txt);
+    });
+  } else {
+    frag.append('* بعد التركيز تبدأ الاستراحة تلقائياً، وبعدها ينتظر المؤقت بدءك للجلسة التالية. الاستراحات لا تُسجَّل.');
+    frag.appendChild(document.createElement('br'));
+    frag.append('* «إنهاء وحفظ» يحفظ الدقائق الكاملة المنقضية (دقيقة فأكثر). الإيقاف المؤقت لا يحفظ شيئاً.');
+    frag.appendChild(document.createElement('br'));
+    frag.append('* تُنسب الجلسة إلى يوم وفترة وقت بدئها، ويُستعاد المؤقت إن أغلقت الصفحة. المدد من ');
+    const link = document.createElement('a');
+    link.href = 'settings.html';
+    link.textContent = 'الإعدادات';
+    frag.append(link, '.');
+  }
+  box.replaceChildren(frag);
+}
+
 function populateTimerSubjects(viewSubject, locked) {
   const { subjects } = store.getState();
   const wanted = locked ? viewSubject : timerSubject;
@@ -607,31 +655,86 @@ function renderDots(cycle, length) {
 }
 
 function renderTimer(now = Date.now()) {
-  const v = getView(pomo, now, timerCfg());
-  const label = PHASE_LABEL[v.phase] + (v.mode === 'paused' ? ' — متوقف مؤقتاً' : '');
+  const isChrono = timerMode === 'chrono';
+  const locked = isTimerLocked();
+  const pomoBtn = $('mode-pomodoro');
+  const chronoBtn = $('mode-chrono');
+  if (pomoBtn && chronoBtn) {
+    pomoBtn.classList.toggle('active', !isChrono);
+    pomoBtn.setAttribute('aria-pressed', String(!isChrono));
+    pomoBtn.disabled = isChrono && locked;
+    chronoBtn.classList.toggle('active', isChrono);
+    chronoBtn.setAttribute('aria-pressed', String(isChrono));
+    chronoBtn.disabled = !isChrono && locked;
+  }
+  renderTimerInfo(timerMode);
 
-  $('timer-display').textContent = mmss(v.remainingSec);
-  $('timer-phase').textContent = label;
-  ring.update(v.progress, v.phase);
-  renderDots(v.cycle, v.cycleLength);
-  populateTimerSubjects(v.subject, v.phase === 'focus');
+  let viewModel;
+  if (isChrono) {
+    const v = getChronoView(chrono, now);
+    $('timer-dots').style.display = 'none';
+    dotsKey = '';
+    $('timer-cycle-text').textContent = v.phase === 'idle'
+      ? 'ادرس بحرية؛ تُحسب الاستراحة تلقائياً عند التوقف (÷ 5)'
+      : v.phase === 'focus'
+        ? (v.suggestedBreakMins > 0 ? `الاستراحة المستحقة الآن: ${v.suggestedBreakMins} د` : 'أكمل 5 دقائق لتستحق دقيقة استراحة')
+        : 'استراحة محسوبة من مدة دراستك ☕';
+    viewModel = {
+      phase: v.phase,
+      mode: v.mode,
+      running: v.running,
+      displaySec: v.displaySec,
+      progress: v.progress,
+      ringPhase: v.phase === 'break' ? 'shortBreak' : v.phase,
+      label: CHRONO_PHASE_LABEL[v.phase],
+      subject: v.subject,
+      note: v.note,
+      stopText: v.phase === 'focus'
+        ? (v.suggestedBreakMins > 0 ? 'إنهاء وأخذ استراحة ⏹️' : 'إنهاء وحفظ ⏹️')
+        : 'تخطي ⏭️',
+      titleText: v.running ? CHRONO_TITLE[v.phase] : '',
+    };
+  } else {
+    $('timer-dots').style.display = '';
+    const v = getView(pomo, now, timerCfg());
+    renderDots(v.cycle, v.cycleLength);
+    viewModel = {
+      phase: v.phase,
+      mode: v.mode,
+      running: v.running,
+      displaySec: v.remainingSec,
+      progress: v.progress,
+      ringPhase: v.phase,
+      label: PHASE_LABEL[v.phase],
+      subject: v.subject,
+      note: v.note,
+      stopText: v.phase === 'focus' ? 'إنهاء وحفظ ⏹️' : 'تخطي ⏭️',
+      titleText: v.running ? PHASE_LABEL[v.phase].slice(2) : '',
+    };
+  }
+
+  $('timer-display').textContent = mmss(viewModel.displaySec);
+  $('timer-phase').textContent = viewModel.label + (viewModel.mode === 'paused' ? ' — متوقف مؤقتاً' : '');
+  ring.update(viewModel.progress, viewModel.ringPhase);
+  populateTimerSubjects(viewModel.subject, viewModel.phase === 'focus');
+
   const noteEl = $('timer-note');
   if (noteEl) {
-    const wantedNote = v.phase === 'focus' ? v.note : timerNote;
+    const wantedNote = viewModel.phase === 'focus' ? viewModel.note : timerNote;
     if (document.activeElement !== noteEl && noteEl.value !== wantedNote) noteEl.value = wantedNote;
   }
 
-  const idle = v.phase === 'idle';
-  $('start-timer-btn').style.display = idle || !v.running ? '' : 'none';
+  const idle = viewModel.phase === 'idle';
+  $('start-timer-btn').style.display = idle || !viewModel.running ? '' : 'none';
   $('start-timer-btn').textContent = idle ? 'بدء التركيز 🚀' : 'استئناف ▶️';
-  $('pause-timer-btn').style.display = v.running ? '' : 'none';
+  $('pause-timer-btn').style.display = viewModel.running ? '' : 'none';
   $('stop-timer-btn').style.display = idle ? 'none' : '';
-  $('stop-timer-btn').textContent = v.phase === 'focus' ? 'إنهاء وحفظ ⏹️' : 'تخطي ⏭️';
-  $('stop-timer-btn').setAttribute('aria-label', v.phase === 'focus' ? 'إنهاء الجلسة وحفظ الدقائق المنقضية' : 'تخطي الاستراحة');
+  $('stop-timer-btn').textContent = viewModel.stopText;
+  $('stop-timer-btn').setAttribute('aria-label', viewModel.phase === 'focus' ? 'إنهاء الجلسة وحفظ الدقائق المنقضية' : 'تخطي الاستراحة');
 
-  wake.set(v.phase === 'focus' && v.running);
+  wake.set(viewModel.phase === 'focus' && viewModel.running);
 
-  const title = v.running ? `${mmss(v.remainingSec)} — ${PHASE_LABEL[v.phase].slice(2)}` : baseTitle;
+  const title = viewModel.running ? `${mmss(viewModel.displaySec)} — ${viewModel.titleText}` : baseTitle;
   if (title !== lastTitle) { document.title = title; lastTitle = title; }
 }
 
@@ -643,32 +746,76 @@ function tick() {
     applyEvents(r.events);   // أولاً نسجّل الجلسة ثم نحفظ الحالة: لو توقّف شيء بينهما فالمعرّف الثابت يمنع التكرار
     persistPomo();
   }
+  const cr = advanceChrono(chrono, now);
+  if (cr.state !== chrono) {
+    chrono = cr.state;
+    applyEvents(cr.events);
+    persistChrono();
+  }
   renderTimer(now);
 }
 
 function onStart() {
   unlockAudio();
   const now = Date.now();
-  if (pomo.phase === 'idle') pomo = startFocus(pomo, now, timerCfg(), timerSubject, timerNote);
-  else pomo = resume(pomo, now);
-  persistPomo();
+  if (timerMode === 'chrono') {
+    if (chrono.phase === 'idle') chrono = startChronoFocus(chrono, now, timerSubject, timerNote);
+    else chrono = resumeChrono(chrono, now);
+    persistChrono();
+  } else {
+    if (pomo.phase === 'idle') pomo = startFocus(pomo, now, timerCfg(), timerSubject, timerNote);
+    else pomo = resume(pomo, now);
+    persistPomo();
+  }
   renderTimer(now);
 }
 
 function onPause() {
-  pomo = pause(pomo, Date.now());
-  persistPomo();
-  renderTimer();
+  const now = Date.now();
+  if (timerMode === 'chrono') {
+    chrono = pauseChrono(chrono, now);
+    persistChrono();
+  } else {
+    pomo = pause(pomo, now);
+    persistPomo();
+  }
+  renderTimer(now);
 }
 
 function onStop() {
+  const now = Date.now();
+  if (timerMode === 'chrono') {
+    const prevNote = chrono.phase === 'focus' ? chrono.note : timerNote;
+    const r = stopChrono(chrono, now);
+    chrono = r.state;
+    const saved = r.events.some((e) => e.type === 'focusCompleted');
+    if (!saved && prevNote) timerNote = prevNote;
+    applyEvents(r.events, { silent: true });
+    const brk = r.events.find((e) => e.type === 'phaseChanged' && e.to === 'break');
+    if (brk && 'breakMins' in brk && brk.breakMins) showToast(`بدأت استراحة ${brk.breakMins} د ☕`, 'info');
+    persistChrono();
+    renderTimer(now);
+    return;
+  }
   const prevNote = pomo.phase === 'focus' ? pomo.note : timerNote;
-  const r = stop(pomo, Date.now());
+  const r = stop(pomo, now);
   pomo = r.state;
   const saved = r.events.some((e) => e.type === 'focusCompleted');
   if (!saved && prevNote) timerNote = prevNote; // إلغاء أقل من دقيقة لا يُفقد ما كتبه المستخدم
   applyEvents(r.events, { silent: true });
   persistPomo();
+  renderTimer(now);
+}
+
+/** @param {import('../core/timer.js').TimerMode} nextMode */
+function setTimerMode(nextMode) {
+  if (nextMode === timerMode) return;
+  if (isTimerLocked()) {
+    showToast('أنهِ الجلسة أو الاستراحة الحالية قبل تبديل نوع المؤقت.', 'info');
+    return;
+  }
+  timerMode = nextMode === 'chrono' ? 'chrono' : 'pomodoro';
+  saveTimerMode(storage, timerMode);
   renderTimer();
 }
 
@@ -696,8 +843,10 @@ function focusNewSession() {
 }
 
 function toggleTimer() {
-  const v = getView(pomo, Date.now(), timerCfg());
-  if (v.running) onPause(); else onStart(); // الإنهاء والحفظ بالزر فقط (حفظ بيانات بضغطة خاطئة غير مرغوب)
+  const running = timerMode === 'chrono'
+    ? getChronoView(chrono, Date.now()).running
+    : getView(pomo, Date.now(), timerCfg()).running;
+  if (running) onPause(); else onStart(); // الإنهاء والحفظ بالزر فقط (حفظ بيانات بضغطة خاطئة غير مرغوب)
 }
 
 function handleHash() {
@@ -725,10 +874,15 @@ function init() {
   $('dayoff-remove').addEventListener('click', onRemoveDayOff);
   select.addEventListener('change', onQualityChange);
 
+  $('mode-pomodoro').addEventListener('click', () => setTimerMode('pomodoro'));
+  $('mode-chrono').addEventListener('click', () => setTimerMode('chrono'));
   $('timer-subject').addEventListener('change', (e) => { timerSubject = e.target.value || null; });
   $('timer-note').addEventListener('input', (e) => {
     const val = e.target.value;
-    if (pomo.phase === 'focus') {
+    if (timerMode === 'chrono' && chrono.phase === 'focus') {
+      chrono = setChronoNote(chrono, val);
+      persistChrono();
+    } else if (timerMode === 'pomodoro' && pomo.phase === 'focus') {
       pomo = setNote(pomo, val);
       persistPomo();
     } else {
@@ -743,6 +897,8 @@ function init() {
   window.addEventListener('storage', (e) => {
     if (e.key === STATE_KEY) { store.reload(); render(); resetForm(); }
     if (e.key === POMODORO_KEY || e.key === null) { pomo = loadPomodoro(storage).state; renderTimer(); }
+    if (e.key === CHRONO_KEY || e.key === null) { chrono = loadChrono(storage); renderTimer(); }
+    if (e.key === TIMER_MODE_KEY || e.key === null) { timerMode = loadTimerMode(storage); renderTimer(); }
   });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) { checkRollover(); tick(); }
@@ -760,7 +916,11 @@ function init() {
   ring = createRing($('timer-ring'));
   const loaded = loadPomodoro(storage);
   pomo = loaded.state;
-  timerSubject = pomo.subject;
+  chrono = loadChrono(storage);
+  timerMode = loadTimerMode(storage);
+  if (chrono.phase !== 'idle' && pomo.phase === 'idle') timerMode = 'chrono';
+  else if (pomo.phase !== 'idle' && chrono.phase === 'idle') timerMode = 'pomodoro';
+  timerSubject = timerMode === 'chrono' ? chrono.subject : pomo.subject;
   if (loaded.migratedLegacy) showToast('نُقل مؤقتك الجاري إلى المؤقت الجديد ✅', 'info');
   initWizard(store, { onDone: () => { render(); } });
   tick(); // إن انتهى طور أثناء الغياب فيعالجه هنا (تسجيل الجلسة مرة واحدة)

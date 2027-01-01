@@ -354,3 +354,57 @@ test.describe('8) تدرّج ألوان التقويم حسب نسبة الإن�
     expect(errors).toEqual([]);
   });
 });
+
+test.describe('9) المؤقت المفتوح (الكرنو)', () => {
+  test.use({ seed: emptyState() });
+
+  test('التبديل، العدّ التصاعدي، حساب الاستراحة وتخطيها مع حفظ الملاحظة', async ({ page }) => {
+    const errors = trackErrors(page);
+    await gotoReady(page, '/index.html', '#calendar-grid .calendar-day-btn');
+
+    const t1 = (await page.evaluate(() => Date.now())) + 1000;
+    await page.clock.pauseAt(t1);
+
+    // التبديل إلى الكرنو
+    await page.locator('#mode-chrono').click();
+    await expect(page.locator('#mode-chrono')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#timer-display')).toHaveText('00:00');
+    await expect(page.locator('#timer-dots')).toBeHidden();
+
+    // بدء الجلسة مع ملاحظة، والتحقق من قفل التبديل أثناء الجلسة
+    await page.locator('#timer-note').fill('مذاكرة حرة');
+    await page.locator('#start-timer-btn').click();
+    await expect(page.locator('#mode-pomodoro')).toBeDisabled();
+
+    // 5 دقائق ودقيقتان? 5 دقائق و1 ثانية ← يظهر اقتراح استراحة 1د
+    await page.clock.fastForward(5 * 60_000 + 1000);
+    await expect(page.locator('#timer-display')).toHaveText('05:01');
+    await expect(page.locator('#timer-cycle-text')).toContainText('1 د');
+    await expect(page.locator('#stop-timer-btn')).toContainText('أخذ استراحة');
+
+    // إنهاء وحفظ + بدء الاستراحة المحسوبة (1 دقيقة)
+    await page.locator('#stop-timer-btn').click();
+    await expect(page.locator('#timer-phase')).toContainText('استراحة');
+    await expect(page.locator('#timer-display')).toHaveText('01:00');
+    await expect(page.locator('#timer-note')).toHaveValue('');
+
+    // تخطي الاستراحة ثم التأكد من حفظ الجلسة وإتاحة التبديل من جديد
+    await page.locator('#stop-timer-btn').click();
+    await page.clock.resume();
+
+    await expect(page.locator('#timer-display')).toHaveText('00:00');
+    await expect(page.locator('#mode-pomodoro')).toBeEnabled();
+    await expect(page.locator('#sessions-list')).toContainText('مذاكرة حرة');
+
+    await expect.poll(async () => {
+      const s = (await storedState(page)).sessions;
+      return s[0] ? [s[0].source, s[0].minutes, s[0].note] : null;
+    }).toEqual(['timer', 5, 'مذاكرة حرة']);
+
+    // بقاء الوضع المختار بعد إعادة التحميل
+    await page.reload();
+    await page.waitForSelector('#timer-display');
+    await expect(page.locator('#mode-chrono')).toHaveAttribute('aria-pressed', 'true');
+    expect(errors).toEqual([]);
+  });
+});

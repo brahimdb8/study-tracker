@@ -7,11 +7,16 @@
 // مؤقت المرحلة 1–3 الجاري (المفتاح studyTracker:timer) إلى طور تركيز فلا تضيع جلسة في منتصفها.
 /** @typedef {import('./types.js').StorageLike} StorageLike */
 /** @typedef {import('./pomodoro.js').PomodoroState} PomodoroState */
+/** @typedef {import('./chrono.js').ChronoState} ChronoState */
+/** @typedef {'pomodoro'|'chrono'} TimerMode */
 import {
   MAX_PHASE_SEC, createIdleState, sanitizePomodoroState,
 } from './pomodoro.js';
+import { createIdleChrono, sanitizeChronoState } from './chrono.js';
 
 export const POMODORO_KEY = 'studyTracker:pomodoro';
+export const CHRONO_KEY = 'studyTracker:chrono';
+export const TIMER_MODE_KEY = 'studyTracker:timerMode';
 export const LEGACY_TIMER_KEY = 'studyTracker:timer';
 export const POMODORO_STORE_VERSION = 1;
 
@@ -93,4 +98,43 @@ export function loadPomodoro(storage) {
     try { storage.removeItem(LEGACY_TIMER_KEY); } catch { /* لا يهم */ }
   }
   return idle;
+}
+
+/** @param {StorageLike|null|undefined} storage @param {ChronoState} state */
+export function saveChrono(storage, state) {
+  if (!storage) return;
+  try {
+    if (state.phase === 'idle') storage.removeItem(CHRONO_KEY);
+    else storage.setItem(CHRONO_KEY, JSON.stringify({ v: POMODORO_STORE_VERSION, ...state }));
+  } catch { /* التخزين محجوب أو ممتلئ */ }
+}
+
+/** @param {StorageLike|null|undefined} storage @returns {ChronoState} */
+export function loadChrono(storage) {
+  if (!storage) return createIdleChrono();
+  const current = readJSON(storage, CHRONO_KEY);
+  if (current) {
+    const state = current.bad ? null : sanitizeChronoState(current.data);
+    if (state) return state;
+    try { storage.removeItem(CHRONO_KEY); } catch { /* لا يهم */ }
+  }
+  return createIdleChrono();
+}
+
+/** @param {StorageLike|null|undefined} storage @returns {TimerMode} */
+export function loadTimerMode(storage) {
+  if (!storage) return 'pomodoro';
+  try {
+    return storage.getItem(TIMER_MODE_KEY) === 'chrono' ? 'chrono' : 'pomodoro';
+  } catch {
+    return 'pomodoro';
+  }
+}
+
+/** @param {StorageLike|null|undefined} storage @param {TimerMode} mode */
+export function saveTimerMode(storage, mode) {
+  if (!storage) return;
+  try {
+    storage.setItem(TIMER_MODE_KEY, mode === 'chrono' ? 'chrono' : 'pomodoro');
+  } catch { /* التخزين محجوب أو ممتلئ */ }
 }
